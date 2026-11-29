@@ -7,6 +7,7 @@ A trusted backend sends its issued secret in `X-Api-Key` over HTTPS. The key nee
 | `GET /storage` | Discover the caller's persistent `storeId` |
 | `PUT /learners/{uuid}` | Register an existing UUID, idempotently (204) |
 | `DELETE /learners/{uuid}` | Delete this caller's learner and all related history, idempotently (204) |
+| `POST /api/vocabulary/roster/summary` | Read ordered class roster summaries for up to 100 learners |
 | `POST /plan-owners` | Resolve a JSON array of 1–100 plan UUIDs to known `id`, `studentId` pairs |
 | `/api/vocabulary/students/{studentId}/plan`, `/plans` and `/api/vocabulary/plans/...` | Read or set plans, adopt, release, end, batch read and report statistics |
 | `/api/vocabulary/students/{studentId}/today`, `/questions/next`, `/reviews`, `/reviews/next` | Today's frozen tasks and free reviews |
@@ -14,6 +15,12 @@ A trusted backend sends its issued secret in `X-Api-Key` over HTTPS. The key nee
 | `/api/vocabulary/students/{studentId}/check-ins`, `/overview`, `/error-prone`, `/words`, `/notebook...` | Read calendars and reports, manage notebook entries, photos and family sources |
 
 For example, a caller can register a learner with `PUT /learning/v1/learners/629f852c-c0f8-46a5-9ac7-355c00ba28f3` and fetch `GET /learning/v1/api/vocabulary/students/629f852c-c0f8-46a5-9ac7-355c00ba28f3/plan`. Vocabulary responses use the existing `success` and `data` envelope. Errors include a message and may include a business error code. For a previously issued choice question, post `studentId`, `optionId`, `elapsedMs`, `localDate` and `tzOffsetMinutes` to its answer route. Retry using the original question ID.
+
+## Vocabulary roster summary
+
+Send `{"studentIds":["<student UUID>", "..."]}` to `POST /learning/v1/api/vocabulary/roster/summary` with the usual learning key and store/generation binding. The trusted backend supplies only learners the teacher may access. Supply 1–100 distinct, non-empty UUIDs. An invalid list returns HTTP 400. A learner missing from the caller's store returns HTTP 404 for the batch.
+
+On success, `data` is an array in request order. Each row contains `studentId`, `localDate`, `tzOffsetMinutes`, `vocabularySize` (distinct mastered words), `dueReviews` (due cards), `errorProneTotal` (eligible meanings), `plan`, `checkIns` and `progress`. The server learning calendar sets the date and offset. The calendar uses the check-in report shape, including all-time totals and the eight days ending today. The active plan and its statistics use the overview and plan-statistics shapes. Both fields are null for a learner without an active plan. A catalog or plan-statistics failure returns HTTP 503 so callers can use the individual reports for partial results.
 
 ## Student vocabulary notebook
 

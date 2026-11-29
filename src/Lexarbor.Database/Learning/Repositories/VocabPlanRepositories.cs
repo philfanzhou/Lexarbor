@@ -101,7 +101,7 @@ public class VocabPlanRepository : IVocabPlanRepository
         UpdatedAt = model.UpdatedAt,
     };
 
-    private static VocabPlan ToModel(VocabPlanEntity entity) => new()
+    internal static VocabPlan ToModel(VocabPlanEntity entity) => new()
     {
         Id = entity.Id,
         StudentId = entity.StudentId,
