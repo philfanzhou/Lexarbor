@@ -46,9 +46,11 @@ internal static class LearnerEndpoints
         services.AddScoped<IVocabularyAudioSource, CatalogAudioSource>();
         services.AddScoped<IVocabularyOverviewRepository, VocabularyOverviewRepository>();
         services.AddScoped<VocabularyOverviewService>();
+        services.AddScoped<VocabularyRosterRepository>();
+        services.AddScoped<VocabularyCheckInRepository>();
         services.AddScoped<IVocabularyPlanStatsRepository, VocabularyPlanStatsRepository>();
         services.AddScoped<VocabularyPlanStatsService>();
-        services.AddScoped<IVocabularyCheckInRepository, VocabularyCheckInRepository>();
+        services.AddScoped<IVocabularyCheckInRepository>(p => p.GetRequiredService<VocabularyCheckInRepository>());
         services.AddScoped<VocabularyCheckInService>();
         services.AddScoped<IVocabularyErrorProneRepository, VocabularyErrorProneRepository>();
         services.AddScoped<VocabularyErrorProneService>();
@@ -112,6 +114,7 @@ internal static class LearnerEndpoints
         group.MapVocabularyFamily();
         group.MapVocabularyLearning();
         group.MapVocabularyOverview();
+        group.MapVocabularyRoster();
         group.MapVocabularyPlanStats();
         group.MapVocabularyCheckIn();
         group.MapVocabularyErrorProne();
