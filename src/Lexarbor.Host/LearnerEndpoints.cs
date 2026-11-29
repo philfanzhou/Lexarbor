@@ -27,6 +27,7 @@ internal static class LearnerEndpoints
             return new LearningDbContext(provider.GetRequiredService<LearningStorage>().Options(caller));
         });
         services.AddScoped<UnitPracticeRepository>();
+        services.AddScoped<IUnitPracticeAudioRepository>(provider => provider.GetRequiredService<UnitPracticeRepository>());
         services.AddScoped<UnitPracticeQuestionSource>();
         services.AddScoped<ILearnerDirectory, LearnerDirectory>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();

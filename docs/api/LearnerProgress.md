@@ -131,6 +131,8 @@ For example, a choice session starts with:
 {"sessionId":"4e0f1f4c-5b0f-4c55-9a43-1f0d6b8c2e10","bookId":"book-1","unitId":"unit-3","mode":"choice"}
 ```
 
+Use the existing learner question audio endpoint, `GET /learning/v1/api/vocabulary/questions/{questionId}/audio?studentId=…&locale=en-US`, for questions in the current practice round. It resolves the recorded word, book and meaning for that learner. English-to-Chinese prompts allow audio on display. Other types unlock after the server grades that question, including wrong and unknown answers. A locked question returns 409 and an unknown or superseded round ID returns 404. Both English locales follow the daily audio contract.
+
 ### Spelling questions
 
 Display the meaning and optional part of speech from `nextQuestion` and ask for the English spelling. When multiple targets have the same prompt, display the optional `spellingHint`, which shows the word length and distinguishes competing spellings. A bracket such as `[≠R/P]` marks one position where the letter differs from both R and P. This keeps at least one letter hidden even when every position is needed to distinguish the target. Submit its opaque `questionId` with the answer. Grading ignores surrounding whitespace and letter case.

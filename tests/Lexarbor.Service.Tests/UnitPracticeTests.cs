@@ -59,6 +59,8 @@ public sealed class UnitPracticeTests
         (await otherCaller.PutAsync(learner, null, Ct)).EnsureSuccessStatusCode();
         Assert.Equal(JsonValueKind.Null, (await Data(await otherCaller.GetAsync(path, Ct))).ValueKind);
         Assert.Equal(HttpStatusCode.NotFound, (await otherCaller.PostAsJsonAsync(answers, answer, Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await otherCaller.GetAsync(
+            $"/learning/v1/api/vocabulary/questions/{firstId}/audio?studentId={student}&locale=en-US", Ct)).StatusCode);
         using var catalogOnly = host.CreateClient();
         await catalogOnly.UseCatalogKeyAsync(host);
         Assert.Equal(HttpStatusCode.Forbidden, (await catalogOnly.GetAsync(path, Ct)).StatusCode);
@@ -146,7 +148,10 @@ public sealed class UnitPracticeTests
         await using var factory = new VocabularyWebApplicationFactory();
         await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddSingleton<ICatalogClient>(catalog)));
-        var (client, path) = await LearnerAsync(host, "choice-practice");
+        var student = Guid.NewGuid();
+        var (client, path) = await LearnerAsync(host, "choice-practice", student);
+        string Audio(Guid question, Guid? owner = null) =>
+            $"/learning/v1/api/vocabulary/questions/{question}/audio?studentId={owner ?? student}&locale=en-US";
         var session = Guid.NewGuid();
         var start = new { sessionId = session, bookId = "book", unitId = "one", mode = "choice" };
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync(path,
@@ -178,6 +183,7 @@ public sealed class UnitPracticeTests
 
         var answers = $"{path}/{session}/answers";
         var id = question.GetProperty("questionId").GetGuid();
+        Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync(Audio(id), Ct)).StatusCode);
         foreach (var invalid in new object[]
         {
             new { questionId = id, answer = "apple" },
@@ -193,6 +199,12 @@ public sealed class UnitPracticeTests
         var feedback = await Data(await client.PostAsJsonAsync(answers, new { questionId = id, optionId = options["pear"] }, Ct));
         Assert.False(feedback.GetProperty("correct").GetBoolean());
         Assert.Equal(options["apple"], feedback.GetProperty("correctOptionId").GetGuid());
+        var recording = await Data(await client.GetAsync(Audio(id), Ct));
+        Assert.Equal("en-US", recording.GetProperty("locale").GetString());
+        Assert.Equal("https://audio.invalid/book/apple/en-US", recording.GetProperty("url").GetString());
+        var otherStudent = Guid.NewGuid();
+        (await client.PutAsync($"/learning/v1/learners/{otherStudent}", null, Ct)).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Audio(id, otherStudent), Ct)).StatusCode);
         Assert.Equal("apple", feedback.GetProperty("target").GetProperty("word").GetString());
 
         question = (await Data(await client.GetAsync(path, Ct))).GetProperty("nextQuestion");
@@ -207,10 +219,15 @@ public sealed class UnitPracticeTests
         var retry = await Data(await client.PutAsync($"{path}/{session}/rounds/2", null, Ct));
         Assert.Equal(1, retry.GetProperty("roundTotal").GetInt32());
         var retried = retry.GetProperty("nextQuestion");
-        Assert.NotEqual(id, retried.GetProperty("questionId").GetGuid());
+        var retryId = retried.GetProperty("questionId").GetGuid();
+        Assert.NotEqual(id, retryId);
+        Assert.Equal(HttpStatusCode.Conflict, (await client.GetAsync(Audio(retryId), Ct)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync(Audio(id), Ct)).StatusCode);
         Assert.Empty(Options(retried).Values.Intersect(options.Values));
         Assert.Equal(retry.GetRawText(), (await Data(await client.PutAsync($"{path}/{session}/rounds/2", null, Ct))).GetRawText());
-        await Data(await client.PostAsJsonAsync(answers, new { questionId = retried.GetProperty("questionId").GetGuid(), unknown = true }, Ct));
+        await Data(await client.PostAsJsonAsync(answers, new { questionId = retryId, unknown = true }, Ct));
+        Assert.Equal("https://audio.invalid/book/apple/en-US",
+            (await Data(await client.GetAsync(Audio(retryId), Ct))).GetProperty("url").GetString());
 
         // Without the generator, the next retry reissues the first-pass question with new option IDs.
         catalog.QuestionsAvailable = false;
@@ -239,7 +256,8 @@ public sealed class UnitPracticeTests
         await using var factory = new VocabularyWebApplicationFactory();
         await using var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddSingleton<ICatalogClient>(catalog)));
-        var (client, path) = await LearnerAsync(host, "mixed-practice");
+        var student = Guid.NewGuid();
+        var (client, path) = await LearnerAsync(host, "mixed-practice", student);
         var session = Guid.NewGuid();
         var view = await Data(await client.PostAsJsonAsync(path, new { sessionId = session, bookId = "book", unitId = "one", mode = "mixed" }, Ct));
         Assert.Equal("mixed", view.GetProperty("mode").GetString());
@@ -257,6 +275,9 @@ public sealed class UnitPracticeTests
         question = (await Data(await client.GetAsync(path, Ct))).GetProperty("nextQuestion");
         Assert.Equal("EnglishToChinese", question.GetProperty("type").GetString());
         Assert.Equal("pear", question.GetProperty("prompt").GetString());
+        var audio = await Data(await client.GetAsync(
+            $"/learning/v1/api/vocabulary/questions/{question.GetProperty("questionId").GetGuid()}/audio?studentId={student}&locale=en-GB", Ct));
+        Assert.Equal("https://audio.invalid/book/pear/en-GB", audio.GetProperty("url").GetString());
 
         catalog.QuestionsAvailable = false;
         var replace = new { sessionId = Guid.NewGuid(), previousSessionId = session, bookId = "book", unitId = "one", mode = "mixed" };
@@ -300,11 +321,11 @@ public sealed class UnitPracticeTests
         Assert.Equal("苹果", progress.NextQuestion.Meaning);
     }
 
-    private static async Task<(HttpClient Client, string Path)> LearnerAsync(WebApplicationFactory<Program> host, string caller)
+    private static async Task<(HttpClient Client, string Path)> LearnerAsync(WebApplicationFactory<Program> host, string caller, Guid? studentId = null)
     {
         var client = host.CreateClient();
         client.DefaultRequestHeaders.Add("X-Api-Key", await host.SeedKeyAsync(caller, catalog: false, learning: true));
-        var student = Guid.NewGuid();
+        var student = studentId ?? Guid.NewGuid();
         (await client.PutAsync($"/learning/v1/learners/{student}", null, Ct)).EnsureSuccessStatusCode();
         return (client, $"/learning/v1/api/vocabulary/students/{student}/unit-practice");
     }
@@ -339,7 +360,11 @@ public sealed class UnitPracticeTests
         private static CatalogEntry Entry(string word, string meaning, string unit) =>
             new(word, word, word, null, null, word + meaning, "noun", meaning, meaning, null, [new(unit, 1, null, null)]);
         public Task<IReadOnlyList<CatalogUnit>> GetUnitsAsync(string bookId, CancellationToken cancellationToken) => throw new NotSupportedException();
-        public Task<CatalogAudio> GetAudioAsync(string wordId, string bookId, string meaningId, string locale, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<CatalogAudio> GetAudioAsync(string wordId, string bookId, string meaningId, string locale, CancellationToken cancellationToken)
+        {
+            Assert.Equal(wordId == "apple" ? "apple苹果" : "pear梨", meaningId);
+            return Task.FromResult(new CatalogAudio(locale, "ready", $"https://audio.invalid/{bookId}/{wordId}/{locale}", DateTimeOffset.UtcNow.AddMinutes(5)));
+        }
         public Func<CatalogLearningQuestionRequest, VocabGeneratedQuestion?>? Questions { get; set; }
         public ConcurrentQueue<CatalogLearningQuestionRequest> Requests { get; } = new();
         public Task<VocabGeneratedQuestion?> GetLearningQuestionAsync(CatalogLearningQuestionRequest request, CancellationToken cancellationToken)
