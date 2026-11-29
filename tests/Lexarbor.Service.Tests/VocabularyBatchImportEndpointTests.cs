@@ -979,7 +979,6 @@ public class VocabularyBatchImportEndpointTests :
         public Task<VocabularyMeaning?> GetByIdAsync(string id) => inner.GetByIdAsync(id);
         public Task<List<VocabularyMeaning>> GetByVocabularyIdAsync(string vocabularyId) =>
             inner.GetByVocabularyIdAsync(vocabularyId);
-        public Task<List<VocabularyMeaning>> GetByBookIdAsync(string bookId) => inner.GetByBookIdAsync(bookId);
         public Task<List<VocabularyMeaning>> GetByBookAndVocabularyIdAsync(string bookId, string vocabularyId) =>
             inner.GetByBookAndVocabularyIdAsync(bookId, vocabularyId);
         public Task<VocabularyMeaning?> GetEquivalentAsync(
@@ -995,8 +994,6 @@ public class VocabularyBatchImportEndpointTests :
             VocabularyDistractorScope? scope = null) =>
             inner.GetRandomDistinctVocabularyExceptAsync(bookId, excludeVocabularyId, excludeMeaning, count, scope);
         public Task UpdateAsync(VocabularyMeaning model) => inner.UpdateAsync(model);
-        public Task DeleteAsync(string id) => inner.DeleteAsync(id);
-        public Task DeleteByVocabularyIdAsync(string vocabularyId) => inner.DeleteByVocabularyIdAsync(vocabularyId);
     }
 
     /// <summary>Hides the length so the client has to send the body chunked.</summary>

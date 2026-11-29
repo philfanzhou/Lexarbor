@@ -472,7 +472,6 @@ public class VocabularyQuestionBatchEndpointTests :
             return await inner.GetByIdAsync(id);
         }
 
-        public Task<List<VocabularyBook>> GetAllAsync() => inner.GetAllAsync();
         public Task<List<VocabularyBook>> GetActiveAsync(bool excludeManagedSupplement = false) => inner.GetActiveAsync(excludeManagedSupplement);
         public Task<(List<VocabularyBook> Items, int TotalCount)> SearchAsync(
             string? keyword, int page, int size) => inner.SearchAsync(keyword, page, size);

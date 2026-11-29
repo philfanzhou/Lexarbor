@@ -102,15 +102,6 @@ public class VocabularyMeaningUnitRepository : IVocabularyMeaningUnitRepository
                 && membership.EntryKind == storedKind);
     }
 
-    public async Task<List<VocabularyMeaningUnit>> GetByUnitIdAsync(string unitId)
-    {
-        var entities = await _context.VocabularyMeaningUnits
-            .AsNoTracking()
-            .Where(membership => membership.UnitId == unitId)
-            .ToListAsync();
-        return entities.ConvertAll(ToModel);
-    }
-
     public Task<List<VocabularyMeaningUnit>> GetByMeaningIdAsync(string meaningId)
         => GetByMeaningIdAsync(meaningId, CancellationToken.None);
 

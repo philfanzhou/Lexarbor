@@ -120,7 +120,7 @@ public class DatabaseStartupGateTests
             if (outcome is not null)
             {
                 await using var context = database.Open();
-                context.LegacySqliteImports.Add(new LegacySqliteImportEntity { Outcome = outcome });
+                context.Set<LegacySqliteImportEntity>().Add(new LegacySqliteImportEntity { Outcome = outcome });
                 await context.SaveChangesAsync(Ct);
             }
 

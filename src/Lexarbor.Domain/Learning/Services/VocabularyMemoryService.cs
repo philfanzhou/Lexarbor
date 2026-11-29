@@ -78,13 +78,6 @@ public sealed class VocabularyMemoryService
         }
     }
 
-    public Task<List<MemoryCard>> GetDueAsync(
-        Guid studentId,
-        DateTimeOffset now,
-        IReadOnlyCollection<CardKey>? keys = null,
-        int limit = 100,
-        CancellationToken cancellationToken = default) =>
-        _cardRepository.GetDueAsync(studentId, now, keys, limit, cancellationToken);
     public MemoryStage GetStage(MemoryCard? card)
     {
         if (card is null) return MemoryStage.New;

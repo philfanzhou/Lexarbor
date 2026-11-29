@@ -30,14 +30,6 @@ public class VocabularyMeaningRepository : IVocabularyMeaningRepository
         return entities.Adapt<List<VocabularyMeaning>>();
     }
 
-    public async Task<List<VocabularyMeaning>> GetByBookIdAsync(string bookId)
-    {
-        var entities = await _context.VocabularyMeanings
-            .Where(m => m.BookId == bookId)
-            .ToListAsync();
-        return entities.Adapt<List<VocabularyMeaning>>();
-    }
-
     public Task<List<VocabularyMeaning>> GetByBookAndVocabularyIdAsync(string bookId, string vocabularyId)
         => GetByBookAndVocabularyIdAsync(bookId, vocabularyId, CancellationToken.None);
 
@@ -315,20 +307,4 @@ public class VocabularyMeaningRepository : IVocabularyMeaningRepository
         }
     }
 
-    public async Task DeleteAsync(string id)
-    {
-        var entity = await _context.VocabularyMeanings.FindAsync(id);
-        if (entity != null)
-        {
-            _context.VocabularyMeanings.Remove(entity);
-        }
-    }
-
-    public async Task DeleteByVocabularyIdAsync(string vocabularyId)
-    {
-        var entities = await _context.VocabularyMeanings
-            .Where(m => m.VocabularyId == vocabularyId)
-            .ToListAsync();
-        _context.VocabularyMeanings.RemoveRange(entities);
-    }
 }

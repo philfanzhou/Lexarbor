@@ -136,7 +136,7 @@ public sealed partial class EnrichmentSettingsTests : IDisposable
             file["Enrichment:Text:TimeoutSeconds"] = 90;
         }
         var store = new PersistentConfigurationFileStore(_root);
-        await store.CommitAsync(file, Ct);
+        await store.CommitBytesAsync(JsonSerializer.SerializeToUtf8Bytes(file, new JsonSerializerOptions { WriteIndented = true }), Ct);
         var configuration = new ConfigurationBuilder().SetBasePath(_root).AddJsonFile("data/appsettings.json").Build();
         using var lifetime = configuration as IDisposable;
         var runtime = new EnrichmentRuntimeConfiguration(configuration, store);

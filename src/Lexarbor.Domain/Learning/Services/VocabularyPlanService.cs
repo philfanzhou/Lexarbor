@@ -47,14 +47,6 @@ public sealed class VocabularyPlanService
     public Task<List<VocabPlan>> ListByIdsAsync(IReadOnlyCollection<Guid> planIds, CancellationToken cancellationToken = default) =>
         _planRepository.ListByIdsAsync(planIds, cancellationToken);
 
-    public Task<VocabPlan> CreateAsync(
-        Guid studentId,
-        VocabPlanActor actor,
-        string bookId,
-        IReadOnlyList<string>? unitIds,
-        int dailyNewWords,
-        CancellationToken cancellationToken = default) =>
-        CreateAsync(studentId, actor, [new VocabPlanSegment(bookId, unitIds?.ToList())], dailyNewWords, cancellationToken);
     public async Task<VocabPlan> CreateAsync(
         Guid studentId,
         VocabPlanActor actor,

@@ -52,27 +52,11 @@ public static class ApiResponse
     public static IResult NotFound(string message)
         => Results.NotFound(new { success = false, message });
 
-    public static IResult Unauthorized(string message)
-        => Results.Json(
-            new { success = false, message },
-            statusCode: StatusCodes.Status401Unauthorized);
-
-    public static IResult Forbidden(string message)
-        => Results.Json(
-            new { success = false, message },
-            statusCode: StatusCodes.Status403Forbidden);
-
     /// <summary>
     /// 409 Conflict: { "success": false, "message": "..." }
     /// </summary>
     public static IResult Conflict(string message)
         => Results.Conflict(new { success = false, message });
-
-    /// <summary>
-    /// 422 Unprocessable Entity: { "success": false, "message": "..." }
-    /// </summary>
-    public static IResult UnprocessableEntity(string message)
-        => Results.UnprocessableEntity(new { success = false, message });
 
     public static IResult BadGateway(string message)
         => Results.Json(
@@ -83,12 +67,6 @@ public static class ApiResponse
         => Results.Json(
             new { success = false, message },
             statusCode: StatusCodes.Status503ServiceUnavailable);
-
-    /// <summary>
-    /// 500 Internal Server Error: { "success": false, "message": "..." }
-    /// </summary>
-    public static IResult Internal(string message)
-        => Results.Json(new { success = false, message }, statusCode: (int)HttpStatusCode.InternalServerError);
 
     public static Task WriteFailureAsync(HttpResponse response, int statusCode, string message)
     {

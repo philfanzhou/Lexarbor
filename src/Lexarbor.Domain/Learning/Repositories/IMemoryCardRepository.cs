@@ -10,8 +10,6 @@ public interface IMemoryCardRepository
 
     Task UpdateAsync(MemoryCard card, CancellationToken cancellationToken = default);
 
-    Task<List<MemoryCard>> GetDueAsync(Guid studentId, DateTimeOffset now, IReadOnlyCollection<CardKey>? keys = null, int limit = 100, CancellationToken cancellationToken = default);
-
     /// <summary>Read a due page strictly after the complete cursor, using the same stable ordering.</summary>
     Task<List<MemoryCard>> GetDuePageAsync(Guid studentId, DateTimeOffset now, MemoryCardCursor? after, int limit, CancellationToken cancellationToken = default);
 

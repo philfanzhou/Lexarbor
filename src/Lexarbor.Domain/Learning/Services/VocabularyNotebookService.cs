@@ -89,12 +89,6 @@ public sealed class VocabularyNotebookService : IVocabularyNotebookSource
         return keys.Count == 0 ? [] : await _notebookRepository.MembershipAsync(studentId, keys, cancellationToken).ConfigureAwait(false);
     }
 
-    public Task<IReadOnlyList<VocabCatalogMeaning>> SearchAsync(string? keyword, CancellationToken cancellationToken = default)
-    {
-        var text = Required(keyword, VocabNotebook.MaxWordLength);
-        return _catalog.SearchAsync(text, cancellationToken);
-    }
-
     public async Task<VocabNotebookEntry> AddExistingAsync(
         Guid studentId, VocabNotebookActor actor, string? word, string? meaningId, CancellationToken cancellationToken = default)
     {
