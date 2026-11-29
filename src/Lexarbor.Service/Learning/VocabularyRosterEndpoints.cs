@@ -35,7 +35,7 @@ public static class VocabularyRosterEndpoints
         IReadOnlyList<VocabularyPlanStats> stats;
         try
         {
-            stats = plans.Count == 0 ? [] : await planStats.GetAsync(plans.Values.Select(plan => plan.Id).ToArray(), offset, ct);
+            stats = plans.Count == 0 ? [] : await planStats.GetForVersionsAsync(plans.Values.ToDictionary(plan => plan.Id, plan => plan.Version), offset, ct);
         }
         catch (VocabularyStatisticsUnavailableException)
         { return ApiResponse.Failure(503, "VOCAB_STATISTICS_UNAVAILABLE", "Vocabulary statistics are temporarily unavailable."); }

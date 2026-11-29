@@ -8,8 +8,16 @@ namespace Lexarbor.Learning.Domain.Services;
 public sealed class VocabularyPlanStatsService(IVocabularyPlanStatsRepository repository,
     IVocabularyScopeEntryReader scopeReader, TimeProvider clock, LearningCalendar calendar)
 {
-    public async Task<IReadOnlyList<VocabularyPlanStats>> GetAsync(IReadOnlyList<Guid> planIds,
-        int tzOffsetMinutes = 0, CancellationToken cancellationToken = default)
+    public Task<IReadOnlyList<VocabularyPlanStats>> GetAsync(IReadOnlyList<Guid> planIds,
+        int tzOffsetMinutes = 0, CancellationToken cancellationToken = default) =>
+        ReadAsync(planIds, tzOffsetMinutes, null, cancellationToken);
+
+    public Task<IReadOnlyList<VocabularyPlanStats>> GetForVersionsAsync(IReadOnlyDictionary<Guid, int> versions,
+        int tzOffsetMinutes, CancellationToken cancellationToken) =>
+        ReadAsync(versions.Keys.ToArray(), tzOffsetMinutes, versions, cancellationToken);
+
+    private async Task<IReadOnlyList<VocabularyPlanStats>> ReadAsync(IReadOnlyList<Guid> planIds,
+        int tzOffsetMinutes, IReadOnlyDictionary<Guid, int>? versions, CancellationToken cancellationToken)
     {
         if (planIds.Count is < 1 or > 100 || planIds.Contains(Guid.Empty))
             throw new ArgumentException("Send between one and 100 non-empty plan ids.", nameof(planIds));
@@ -25,6 +33,9 @@ public sealed class VocabularyPlanStatsService(IVocabularyPlanStatsRepository re
             await using (var metadata = await repository.OpenAsync(ids, cancellationToken).ConfigureAwait(false))
             {
                 candidates = metadata.Plans.ToArray();
+                if (versions is not null && (candidates.Count != versions.Count ||
+                    candidates.Any(plan => !versions.TryGetValue(plan.Id, out var version) || plan.Version != version)))
+                    throw new VocabularyStatisticsUnavailableException();
                 signature = Signature(candidates);
             }
             cancellationToken.ThrowIfCancellationRequested();
