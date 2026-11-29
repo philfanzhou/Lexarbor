@@ -51,24 +51,6 @@ public class MemoryCardRepository : IMemoryCardRepository
         card.Version = entity.Version;
     }
 
-    public async Task<List<MemoryCard>> GetDueAsync(Guid studentId, DateTimeOffset now, IReadOnlyCollection<CardKey>? keys = null, int limit = 100, CancellationToken cancellationToken = default)
-    {
-        var query = _dbContext.MemoryCards.AsNoTracking().Where(e => e.StudentId == studentId && e.DueAt <= now);
-        if (keys is { Count: > 0 })
-        {
-            var tokens = keys.Select(k => k.WordKey + "\n" + k.MeaningKey).ToList();
-            query = query.Where(e => tokens.Contains(e.WordKey + "\n" + e.MeaningKey));
-        }
-
-        var entities = await query
-            .OrderBy(e => e.DueAt)
-            .ThenBy(e => e.WordKey)
-            .ThenBy(e => e.MeaningKey)
-            .Take(limit)
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return entities.Select(ToModel).ToList();
-    }
-
     public async Task<List<MemoryCard>> GetDuePageAsync(Guid studentId, DateTimeOffset now, MemoryCardCursor? after, int limit, CancellationToken cancellationToken = default)
     {
         var query = _dbContext.MemoryCards.AsNoTracking().Where(card => card.StudentId == studentId && card.DueAt <= now);

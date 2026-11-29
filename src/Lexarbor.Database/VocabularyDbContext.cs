@@ -87,8 +87,6 @@ public class VocabularyDbContext : DbContext
 
     public DbSet<AdminSessionEntity> AdminSessions { get; set; } = null!;
 
-    public DbSet<LegacySqliteImportEntity> LegacySqliteImports { get; set; } = null!;
-
     public DbSet<MeaningSubmissionEntity> MeaningSubmissions { get; set; } = null!;
 
     public DbSet<MeaningSubmissionAiReviewEntity> MeaningSubmissionAiReviews { get; set; } = null!;

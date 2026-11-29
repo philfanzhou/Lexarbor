@@ -247,18 +247,6 @@ public class VocabIssuedQuestionRepository : IVocabIssuedQuestionRepository
         return entities.ToHashSet(StringComparer.Ordinal);
     }
 
-    public async Task<HashSet<CardKey>> FindPendingReviewKeysAsync(Guid studentId, DateTimeOffset now, CancellationToken cancellationToken = default)
-    {
-        var entities = await _dbContext.VocabIssuedQuestions.AsNoTracking()
-            .Where(question => question.StudentId == studentId
-                && question.Kind == (int)VocabQuestionKind.Review
-                && question.AnsweredAt == null
-                && question.ExpiresAt > now)
-            .Select(question => new { question.WordKey, question.MeaningKey })
-            .ToListAsync(cancellationToken).ConfigureAwait(false);
-        return entities.Select(key => new CardKey(key.WordKey, key.MeaningKey)).ToHashSet();
-    }
-
     public async Task<VocabIssuedQuestion?> FindLatestAnsweredAsync(Guid studentId, string wordKey, string meaningKey, CancellationToken cancellationToken = default)
     {
         var entity = await _dbContext.VocabIssuedQuestions.AsNoTracking()

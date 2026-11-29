@@ -36,12 +36,6 @@ public class PersistentConfigurationFileStore
         return File.Exists(path) ? ReadDocument(path).Document! : new JsonObject();
     }
 
-    public async Task CommitAsync(JsonObject document, CancellationToken cancellationToken)
-    {
-        var bytes = JsonSerializer.SerializeToUtf8Bytes(document, new JsonSerializerOptions { WriteIndented = true });
-        await CommitBytesAsync(bytes, cancellationToken);
-    }
-
     public async Task CommitBytesAsync(byte[] bytes, CancellationToken cancellationToken, bool overwrite = true)
     {
         // Validate before touching a directory; a damaged file is never reset to defaults.

@@ -53,7 +53,6 @@ public interface IVocabularyBookRepository
 {
     Task<VocabularyBook?> GetByIdAsync(string id);
     Task<VocabularyBook?> GetByIdAsync(string id, CancellationToken cancellationToken) => RepositoryRead.WithCancellation(() => GetByIdAsync(id), cancellationToken);
-    Task<List<VocabularyBook>> GetAllAsync();
     Task<List<VocabularyBook>> GetActiveAsync(bool excludeManagedSupplement = false);
     Task<(List<VocabularyBook> Items, int TotalCount)> SearchAsync(string? keyword, int page, int size);
     Task<List<VocabularyBook>> GetByCategoryAsync(string? category, string? grade);
@@ -72,7 +71,6 @@ public interface IVocabularyMeaningRepository
 {
     Task<VocabularyMeaning?> GetByIdAsync(string id);
     Task<List<VocabularyMeaning>> GetByVocabularyIdAsync(string vocabularyId);
-    Task<List<VocabularyMeaning>> GetByBookIdAsync(string bookId);
     Task<List<VocabularyMeaning>> GetByBookAndVocabularyIdAsync(string bookId, string vocabularyId);
     Task<List<VocabularyMeaning>> GetByBookAndVocabularyIdAsync(string bookId, string vocabularyId, CancellationToken cancellationToken)
         => RepositoryRead.WithCancellation(() => GetByBookAndVocabularyIdAsync(bookId, vocabularyId), cancellationToken);
@@ -92,8 +90,6 @@ public interface IVocabularyMeaningRepository
         => RepositoryRead.WithCancellation(() => GetRandomDistinctVocabularyExceptAsync(bookId, excludeVocabularyId, excludeMeaning, count, scope), cancellationToken);
     Task AddAsync(VocabularyMeaning model);
     Task UpdateAsync(VocabularyMeaning model);
-    Task DeleteAsync(string id);
-    Task DeleteByVocabularyIdAsync(string vocabularyId);
 }
 
 public interface IVocabularyBookUnitRepository
@@ -119,7 +115,6 @@ public interface IVocabularyMeaningUnitRepository
     /// <param name="section">Null for the unsectioned position of the unit.</param>
     /// <param name="entryKind">Null for the unclassified position of that place.</param>
     Task<bool> ExistsAsync(string unitId, string meaningId, string? section, string? entryKind);
-    Task<List<VocabularyMeaningUnit>> GetByUnitIdAsync(string unitId);
     Task<List<VocabularyMeaningUnit>> GetByMeaningIdAsync(string meaningId);
     Task<List<VocabularyMeaningUnit>> GetByMeaningIdAsync(string meaningId, CancellationToken cancellationToken)
         => RepositoryRead.WithCancellation(() => GetByMeaningIdAsync(meaningId), cancellationToken);

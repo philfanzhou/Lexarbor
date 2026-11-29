@@ -28,15 +28,6 @@ public class VocabularyBookRepository : IVocabularyBookRepository
         return entity?.Adapt<VocabularyBook>();
     }
 
-    public async Task<List<VocabularyBook>> GetAllAsync()
-    {
-        var entities = await _context.VocabularyBooks
-            .AsNoTracking()
-            .OrderBy(book => book.DisplayOrder)
-            .ToListAsync();
-        return entities.Adapt<List<VocabularyBook>>();
-    }
-
     public async Task<List<VocabularyBook>> GetActiveAsync(bool excludeManagedSupplement = false)
     {
         var query = _context.VocabularyBooks.AsNoTracking().Where(book => book.Status);
