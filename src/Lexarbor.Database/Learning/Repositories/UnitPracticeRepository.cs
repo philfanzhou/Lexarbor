@@ -1,13 +1,34 @@
 using System.Text.Json;
 using Lexarbor.Learning.Database.Entities;
 using Lexarbor.Learning.Domain.Models;
+using Lexarbor.Learning.Domain.Repositories;
 using Lexarbor.Learning.Domain.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Lexarbor.Learning.Database.Repositories;
 
-public sealed class UnitPracticeRepository(LearningDbContext db)
+public sealed class UnitPracticeRepository(LearningDbContext db) : IUnitPracticeAudioRepository
 {
+    public async Task<PracticeAudioTarget?> FindAudioTargetAsync(Guid studentId, Guid questionId, CancellationToken ct)
+    {
+        var target = await (from session in db.UnitPracticeSessions
+                            join item in db.UnitPracticeItems on session.SessionId equals item.SessionId
+                            where session.StudentId == studentId &&
+                                (session.Round == 1 ? item.FirstQuestionId == questionId :
+                                    item.RetryRound == session.Round && item.RetryQuestionId == questionId)
+                            select new
+                            {
+                                item.WordId,
+                                session.BookId,
+                                item.MeaningId,
+                                Scored = session.Round == 1 ? item.FirstCorrect.HasValue : item.RetryCorrect.HasValue,
+                                Question = session.Round == 1 ? item.FirstQuestion : item.RetryQuestion
+                            }).SingleOrDefaultAsync(ct);
+        if (target is null) return null;
+        var unlocked = target.Scored || Deserialize(target.Question)?.Type == nameof(VocabQuestionDirection.EnglishToChinese);
+        return new(target.WordId, target.BookId, target.MeaningId, unlocked);
+    }
+
     // The learner row exists even before the first session. Serialize two devices starting,
     // answering or replacing the current session, including concurrent learner deletion.
     public async Task<T> WithLearnerAsync<T>(Guid studentId, Func<UnitPracticeSession?, Task<T>> operation, CancellationToken ct)
