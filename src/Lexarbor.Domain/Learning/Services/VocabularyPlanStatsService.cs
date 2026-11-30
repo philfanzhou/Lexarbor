@@ -71,7 +71,7 @@ public sealed class VocabularyPlanStatsService(IVocabularyPlanStatsRepository re
                 if (!plans.TryGetValue(id, out var plan)) { results.Add(new(id, true)); continue; }
                 var count = counts.GetValueOrDefault(id) ?? new VocabularyPlanStatsCounts(0, 0, 0);
                 var window = windows[id];
-                var days = Math.Max(1, window.End.DayNumber - window.Start.DayNumber + 1 - GapDays(snapshot, id, window, tzOffsetMinutes));
+                var days = Math.Max(1, window.End.DayNumber - window.Start.DayNumber + 1 - GapDays(snapshot, id, window));
                 results.Add(new(id, false, plan.StudentId, plan.Status.ToString(), plan.TotalWords,
                     count.LearnedWords, plan.TotalWords == 0 ? 0 : (double)count.LearnedWords / plan.TotalWords,
                     count.CheckInDays, days, (double)count.CheckInDays / days, count.PreviouslyLearnedWords));
@@ -88,13 +88,11 @@ public sealed class VocabularyPlanStatsService(IVocabularyPlanStatsRepository re
 
     private DateOnly LocalDate(DateTimeOffset instant) =>
         calendar.From(instant);
-    private int GapDays(IVocabularyPlanStatsSnapshot snapshot, Guid planId, VocabularyPlanStatsScope window, int tzOffsetMinutes)
+    private int GapDays(IVocabularyPlanStatsSnapshot snapshot, Guid planId, VocabularyPlanStatsScope window)
     {
         if (!snapshot.Reactivations.TryGetValue(planId, out var reactivation)) return 0;
-        var first = LocalDate(reactivation.CompletedAt).AddDays(1);
-        var last = LocalDate(reactivation.ReactivatedAt).AddDays(-1);
-        if (first < window.Start) first = window.Start;
-        if (last > window.End) last = window.End;
-        return Math.Max(0, last.DayNumber - first.DayNumber + 1);
+        var first = Math.Max(window.Start.DayNumber, LocalDate(reactivation.CompletedAt).DayNumber + 1);
+        var last = Math.Min(window.End.DayNumber, LocalDate(reactivation.ReactivatedAt).DayNumber - 1);
+        return Math.Max(0, last - first + 1);
     }
 }
