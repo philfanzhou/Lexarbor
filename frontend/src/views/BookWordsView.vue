@@ -276,6 +276,11 @@ function handleCleanupCommitted(result: AdminCleanupResult) {
   ElMessage.success(
     `已移除：删除释义 ${result.deletedMeaningCount} 条，${result.deletedWordCount} 个单词失去全部教材引用一并删除`
   )
+  if (result.deletedBook) {
+    void router.replace({ name: 'books' })
+    return
+  }
+
   load()
   loadUnits()
 }
