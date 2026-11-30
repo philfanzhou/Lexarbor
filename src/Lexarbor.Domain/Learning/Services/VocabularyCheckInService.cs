@@ -32,7 +32,7 @@ public sealed class VocabularyCheckInService(IVocabularyCheckInRepository reposi
     public VocabularyCheckIns Project(Guid studentId, VocabularyCheckInHistory history, DateOnly from, DateOnly to,
         DateOnly today, int tzOffsetMinutes, CancellationToken cancellationToken)
     {
-        var coverage = history.Plans.Select(plan => Coverage(plan, today, tzOffsetMinutes)).ToList();
+        var coverage = history.Plans.Select(plan => Coverage(plan, today)).ToList();
         var checkedIn = history.CheckedInDates.ToHashSet();
         string State(DateOnly date) =>
             date > today ? Future
@@ -41,15 +41,20 @@ public sealed class VocabularyCheckInService(IVocabularyCheckInRepository reposi
             : date == today ? Pending : Missed;
 
         var days = new List<VocabularyCheckInDay>(to.DayNumber - from.DayNumber + 1);
-        for (var date = from; date <= to; date = date.AddDays(1)) days.Add(new(date, State(date)));
+        for (var day = from.DayNumber; day <= to.DayNumber; day++)
+        {
+            var date = DateOnly.FromDayNumber(day);
+            days.Add(new(date, State(date)));
+        }
 
         DateOnly? firstPlanDate = coverage.Count == 0 ? null : coverage.Min(item => item.Start);
         var earliest = new[] { firstPlanDate ?? DateOnly.MaxValue, checkedIn.Count == 0 ? DateOnly.MaxValue : checkedIn.Min() }.Min();
         var streak = 0;
-        for (var date = checkedIn.Contains(today) ? today : today.AddDays(-1); date >= earliest; date = date.AddDays(-1))
+        var lastStreakDay = checkedIn.Contains(today) ? today.DayNumber : today.DayNumber - 1;
+        for (var day = lastStreakDay; day >= earliest.DayNumber; day--)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var state = State(date);
+            var state = State(DateOnly.FromDayNumber(day));
             if (state == CheckedIn) streak++;
             else if (state == Missed) break;
         }
@@ -60,19 +65,19 @@ public sealed class VocabularyCheckInService(IVocabularyCheckInRepository reposi
     private DateOnly LocalDate(DateTimeOffset instant) =>
         calendar.From(instant);
 
-    private PlanCoverage Coverage(VocabularyCheckInPlan plan, DateOnly today, int tzOffsetMinutes)
+    private PlanCoverage Coverage(VocabularyCheckInPlan plan, DateOnly today)
     {
         var start = LocalDate(plan.CreatedAt);
         var end = plan.Status == VocabPlanStatus.Active ? today : LocalDate(plan.UpdatedAt);
         if (plan.Reactivation is not { } reactivation) return new(start, end, null, null);
         // The days between completion and reactivation of a restored plan are not covered for continuous plans.
-        return new(start, end, LocalDate(reactivation.CompletedAt).AddDays(1),
-            LocalDate(reactivation.ReactivatedAt).AddDays(-1));
+        return new(start, end, LocalDate(reactivation.CompletedAt),
+            LocalDate(reactivation.ReactivatedAt));
     }
 
-    private sealed record PlanCoverage(DateOnly Start, DateOnly End, DateOnly? GapStart, DateOnly? GapEnd)
+    private sealed record PlanCoverage(DateOnly Start, DateOnly End, DateOnly? CompletedOn, DateOnly? ReactivatedOn)
     {
         public bool Covers(DateOnly date) => date >= Start && date <= End
-            && !(GapStart is { } gapStart && GapEnd is { } gapEnd && date >= gapStart && date <= gapEnd);
+            && !(CompletedOn is { } completed && ReactivatedOn is { } reactivated && date > completed && date < reactivated);
     }
 }
