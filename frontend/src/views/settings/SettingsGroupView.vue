@@ -61,7 +61,7 @@ const sections = computed(() => {
   const path = `${props.groupId}/`
   return order.map(id => {
     const listed = bySection.get(id)!
-    const fields = [...listed.filter(field => !derived(field)), ...listed.filter(derived)]
+    const fields = listed
     // When the deployment owns every key of a section, its reason is said once for the section.
     const locked = fields.length > 0 && fields.every(field => field.apply === 'readOnly') ? fields[0].reason : null
     return {
@@ -74,8 +74,6 @@ const sections = computed(() => {
     }
   })
 })
-const derived = (field: SettingField) => field.apply === 'readOnly' && field.reason?.startsWith('Derived') === true
-
 // The review assistant shares the reasoning model's connection; each accent also needs the speech one.
 function reviewStatus(): string {
   if (value('MeaningSubmissions:Ai:AutoReviewEnabled') !== true) return '暂停：自动审核关闭，原人工审核和建议仍可用'

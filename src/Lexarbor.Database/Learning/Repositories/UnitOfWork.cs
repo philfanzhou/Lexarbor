@@ -24,11 +24,9 @@ public class UnitOfWork : IUnitOfWork
     {
         try
         {
-            await using var transaction = _dbContext.Database.IsRelational()
-                ? await _dbContext.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false)
-                : null;
+            await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
             var result = await work().ConfigureAwait(false);
-            if (transaction is not null) await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+            await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             return result;
         }
         catch

@@ -342,7 +342,7 @@ function handleSearch() {
 }
 
 /** A section or a kind picked in the unit view: same restart as a size change, without touching the unit. */
-function handleSectionChange() {
+function handleRefinementChange() {
   page.value = 1
   selectedWordIds.value = []
   load()
@@ -460,7 +460,7 @@ const emptyDescription = computed(() =>
             v-model="sectionFilter"
             class="toolbar__section"
             aria-label="筛选分节"
-            @change="handleSectionChange"
+            @change="handleRefinementChange"
           >
             <el-option label="全部分节" :value="ALL_SECTIONS" />
             <el-option label="Section A" value="A" />
@@ -472,7 +472,7 @@ const emptyDescription = computed(() =>
             v-model="kindFilter"
             class="toolbar__kind"
             aria-label="筛选类别"
-            @change="handleSectionChange"
+            @change="handleRefinementChange"
           >
             <el-option label="全部类别" :value="ALL_KINDS" />
             <el-option label="单词" value="word" />

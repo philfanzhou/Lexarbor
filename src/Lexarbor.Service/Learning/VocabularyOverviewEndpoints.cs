@@ -27,10 +27,7 @@ public static class VocabularyOverviewEndpoints
     {
         if (!Guid.TryParse(studentId, out var id) || id == Guid.Empty)
             return ApiResponse.Failure(400, "VOCAB_STUDENT_ID_INVALID", "A non-empty student id is required.");
-        var offset = 0;
-        if (request.Query.TryGetValue("tzOffsetMinutes", out var values) &&
-            (values.Count != 1 || !int.TryParse(values[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out offset)
-             || offset is < -720 or > 840))
+        if (!LearningInput.TryReadTimeZoneOffset(request, out var offset))
             return ApiResponse.Failure(400, "VOCAB_TIMEZONE_INVALID", "Send one timezone offset between -720 and 840 minutes.");
         try
         {

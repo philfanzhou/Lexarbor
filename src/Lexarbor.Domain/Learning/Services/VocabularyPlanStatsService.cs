@@ -53,8 +53,8 @@ public sealed class VocabularyPlanStatsService(IVocabularyPlanStatsRepository re
                     keys = entries.Select(item => new CardKey(item.Entry.NormalizedWord, item.Entry.MeaningKey)).ToArray();
                     cache.Add(scopeKey, keys);
                 }
-                var start = LocalDate(plan.CreatedAt, tzOffsetMinutes);
-                var end = LocalDate(plan.Status == VocabPlanStatus.Active ? now : plan.UpdatedAt, tzOffsetMinutes);
+                var start = LocalDate(plan.CreatedAt);
+                var end = LocalDate(plan.Status == VocabPlanStatus.Active ? now : plan.UpdatedAt);
                 scopes.Add(new(plan.Id, plan.StudentId, keys, start, end));
             }
             await using var snapshot = await repository.OpenAsync(ids, cancellationToken).ConfigureAwait(false);
@@ -86,13 +86,13 @@ public sealed class VocabularyPlanStatsService(IVocabularyPlanStatsRepository re
         plans.OrderBy(plan => plan.Id).Select(plan => new
         { plan.Id, plan.StudentId, plan.Version, plan.Status, plan.TotalWords, plan.CreatedAt, plan.UpdatedAt, plan.Segments }));
 
-    private DateOnly LocalDate(DateTimeOffset instant, int tzOffsetMinutes) =>
+    private DateOnly LocalDate(DateTimeOffset instant) =>
         calendar.From(instant);
     private int GapDays(IVocabularyPlanStatsSnapshot snapshot, Guid planId, VocabularyPlanStatsScope window, int tzOffsetMinutes)
     {
         if (!snapshot.Reactivations.TryGetValue(planId, out var reactivation)) return 0;
-        var first = LocalDate(reactivation.CompletedAt, tzOffsetMinutes).AddDays(1);
-        var last = LocalDate(reactivation.ReactivatedAt, tzOffsetMinutes).AddDays(-1);
+        var first = LocalDate(reactivation.CompletedAt).AddDays(1);
+        var last = LocalDate(reactivation.ReactivatedAt).AddDays(-1);
         if (first < window.Start) first = window.Start;
         if (last > window.End) last = window.End;
         return Math.Max(0, last.DayNumber - first.DayNumber + 1);

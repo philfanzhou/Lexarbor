@@ -99,8 +99,8 @@ public sealed class StartupConfigurationValidatorTests
     [InlineData("/admin/auth/callback", Redirect)]
     [InlineData("https://admin.example.test/admin/auth/logout/return/", "AdminAuthentication:OidcCode:PostLogoutRedirectUri")]
     [InlineData("https://admin.example.test/logout", "AdminAuthentication:OidcCode:PostLogoutRedirectUri")]
-    public void HostedLoginUris_MatchTheirFixedRoutes(string value, string expected)
-        => Invalid(new() { [expected] = value }).Contains(expected);
+    public void HostedLoginUris_MustMatchTheirFixedRoutes(string value, string expected)
+        => Assert.Contains(expected, Invalid(new() { [expected] = value }));
 
     [Theory]
     [InlineData("openid email")]

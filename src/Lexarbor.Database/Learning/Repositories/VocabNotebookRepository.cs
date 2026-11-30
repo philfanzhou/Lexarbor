@@ -126,15 +126,13 @@ public sealed class VocabNotebookRepository : IVocabNotebookRepository
     public async Task<T> InStudentWriteAsync<T>(Guid studentId, Func<Task<T>> work, CancellationToken cancellationToken = default)
     {
         // ReadCommitted sees the previous writer after waiting for the student-scoped lock.
-        var relational = _dbContext.Database.IsRelational();
-        await using var transaction = relational && _dbContext.Database.CurrentTransaction is null
+        await using var transaction = _dbContext.Database.CurrentTransaction is null
             ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken).ConfigureAwait(false)
             : null;
         try
         {
-            if (relational)
-                await _dbContext.Database.ExecuteSqlInterpolatedAsync(
-                    $"SELECT pg_advisory_xact_lock(hashtextextended({studentId.ToString()}, 9132))", cancellationToken).ConfigureAwait(false);
+            await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({studentId.ToString()}, 9132))", cancellationToken).ConfigureAwait(false);
             var result = await work().ConfigureAwait(false);
             if (transaction is not null) await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
             return result;
@@ -148,10 +146,7 @@ public sealed class VocabNotebookRepository : IVocabNotebookRepository
 
     public async Task<T> InRepeatableReadAsync<T>(Func<Task<T>> work, CancellationToken cancellationToken = default)
     {
-        // The in-memory provider used by the service tests has no transactions; PostgreSQL always opens one.
-        await using var transaction = _dbContext.Database.IsRelational()
-            ? await _dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false)
-            : null;
+        await using var transaction = await _dbContext.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, cancellationToken).ConfigureAwait(false);
         T result;
         try
         {
@@ -163,7 +158,7 @@ public sealed class VocabNotebookRepository : IVocabNotebookRepository
             throw new VocabNotebookWriteConflictException(error);
         }
 
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
+        await transaction.CommitAsync(cancellationToken).ConfigureAwait(false);
         return result;
     }
 

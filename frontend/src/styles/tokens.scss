@@ -116,9 +116,12 @@ $semantic-colors: (
   --lx-color-text-regular: #{$text-regular};
   --lx-color-text-secondary: #{$text-secondary};
   --lx-color-text-placeholder: #{$text-placeholder};
+  --lx-color-text-disabled: #{$text-disabled};
 
   --lx-color-border: #{$border};
   --lx-color-border-light: #{$border-light};
+  --lx-color-border-lighter: #{$border-lighter};
+  --lx-color-border-dark: #{$border-dark};
   --lx-color-bg-page: #{$bg-page};
   --lx-color-bg-surface: #{$bg-surface};
   --lx-color-focus: #{$primary};

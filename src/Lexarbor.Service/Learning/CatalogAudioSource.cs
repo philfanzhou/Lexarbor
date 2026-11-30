@@ -8,7 +8,7 @@ public sealed class CatalogAudioSource(ICatalogClient client) : IVocabularyAudio
     public async Task<VocabAudio> GetAsync(string wordId, string bookId, string meaningId, string locale,
         CancellationToken cancellationToken = default)
     {
-        // A notebook meaning under review has no catalog word yet, so it has no pronunciation (ADR-0027).
+        // A notebook meaning under review has no catalog word yet, so it has no pronunciation.
         if (bookId == VocabNotebook.SubmissionBookId) throw new VocabAudioUnavailableException();
         try
         {

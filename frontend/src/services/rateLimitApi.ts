@@ -28,7 +28,7 @@ function parse(value: unknown): RateLimitSettings {
   return settings as RateLimitSettings
 }
 
-/** Saves the two live switches; the page shows their values through the settings catalog. */
+/** Saves the live administrator-login switch; the page shows its value through the settings catalog. */
 export async function saveRateLimits(revision: string, changes: RateLimitChanges, signal: AbortSignal, isCurrent: () => boolean) {
   return parse(await putWithRevision('/admin/system/settings/rate-limits', revision, changes, signal, isCurrent))
 }

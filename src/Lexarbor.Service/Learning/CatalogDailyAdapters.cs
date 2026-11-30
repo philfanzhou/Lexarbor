@@ -140,7 +140,7 @@ public sealed class CatalogScopeEntryReader : IVocabularyScopeEntryReader
 /// VocabCatalogUnavailableException.
 /// </summary>
 /// <remarks>
-/// A pending notebook meaning (book ID VocabNotebook.SubmissionBookId, ADR-0027) is not learned before approval, so it
+/// A pending notebook meaning (book ID VocabNotebook.SubmissionBookId) is not learned before approval, so it
 /// never reaches Lexarbor: the learning service resolves such targets to the approved meaning first, and the adapter
 /// answers null for one that slips through.
 /// </remarks>

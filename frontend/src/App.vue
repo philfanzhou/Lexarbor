@@ -98,7 +98,7 @@ async function handleLogout() {
   }
 
   loggingOut.value = true
-  let localOnlyHosted = false
+  let signedOutLocally = false
   try {
     const { logoutUrl } = await logout()
     if (logoutUrl) {
@@ -113,13 +113,13 @@ async function handleLogout() {
     // the only mode this is always a local-only logout — say that the provider
     // may still hold a session, never claim SignaCore signed out, and echo no
     // upstream text.
-    localOnlyHosted = true
+    signedOutLocally = true
   } catch (error: unknown) {
     ElMessage.error(getApiError(error).message)
   }
 
   loggingOut.value = false
-  if (localOnlyHosted) {
+  if (signedOutLocally) {
     ElMessage.warning('已退出 Lexarbor，但身份提供方的登出未确认完成，它可能仍保留您的会话。')
   }
   await router.replace({ name: 'login' })

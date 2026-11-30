@@ -8,7 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Lexarbor.Learning.Service;
 
-/// <summary>Read-only check-in calendar for trusted Portal callers (ADR-0002/ADR-0019); no learning writes.</summary>
+/// <summary>Read-only check-in calendar for trusted Portal callers; no learning writes.</summary>
 public static class VocabularyCheckInEndpoints
 {
     public static IEndpointRouteBuilder MapVocabularyCheckIn(this IEndpointRouteBuilder app)
@@ -28,10 +28,7 @@ public static class VocabularyCheckInEndpoints
     {
         if (!Guid.TryParse(studentId, out var id) || id == Guid.Empty)
             return ApiResponse.Failure(400, "VOCAB_STUDENT_ID_INVALID", "A non-empty student id is required.");
-        var offset = 0;
-        if (request.Query.TryGetValue("tzOffsetMinutes", out var values) &&
-            (values.Count != 1 || !int.TryParse(values[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out offset)
-             || offset is < -720 or > 840))
+        if (!LearningInput.TryReadTimeZoneOffset(request, out var offset))
             return ApiResponse.Failure(400, "VOCAB_TIMEZONE_INVALID", "Send one timezone offset between -720 and 840 minutes.");
         if (!TryDate(request, "from", out var from) || !TryDate(request, "to", out var to)
             || to < from || to.DayNumber - from.DayNumber + 1 > VocabularyCheckInService.MaxRangeDays)

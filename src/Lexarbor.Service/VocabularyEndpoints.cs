@@ -262,17 +262,8 @@ public static partial class VocabularyEndpoints
                 "WordId and BookId are required.");
         }
 
-        var chineseToEnglish =
-            request.ChineseToEnglish ?? Random.Shared.Next(2) == 0;
-        // Blank optional identifiers count as absent, so a caller cannot ask
-        // for the meaning or unit named "".
-        var question = await vocabularyService.CreateQuestionAsync(
-            request.WordId,
-            request.BookId,
-            chineseToEnglish,
-            string.IsNullOrWhiteSpace(request.MeaningId) ? null : request.MeaningId.Trim(),
-            string.IsNullOrWhiteSpace(request.UnitId) ? null : request.UnitId.Trim(),
-            request.SameEntryKind == true);
+        var question = await CreateQuestionAsync(vocabularyService, request.WordId, request.BookId,
+            request.ChineseToEnglish, request.MeaningId, request.UnitId, request.SameEntryKind);
 
         return ApiResponse.Ok(QuestionMapping.From(question));
     }
@@ -321,19 +312,8 @@ public static partial class VocabularyEndpoints
 
             try
             {
-                // The same normalization the single-question endpoint applies,
-                // so an item answers exactly what that endpoint answers the
-                // same request: the direction is drawn when the item left it
-                // unset, and blank optional identifiers count as absent.
-                var chineseToEnglish =
-                    item.ChineseToEnglish ?? Random.Shared.Next(2) == 0;
-                var question = await vocabularyService.CreateQuestionAsync(
-                    item.WordId,
-                    item.BookId,
-                    chineseToEnglish,
-                    string.IsNullOrWhiteSpace(item.MeaningId) ? null : item.MeaningId.Trim(),
-                    string.IsNullOrWhiteSpace(item.UnitId) ? null : item.UnitId.Trim(),
-                    item.SameEntryKind == true);
+                var question = await CreateQuestionAsync(vocabularyService, item.WordId, item.BookId,
+                    item.ChineseToEnglish, item.MeaningId, item.UnitId, item.SameEntryKind);
 
                 results.Add(new QuestionBatchResultDto { Index = index, Question = QuestionMapping.From(question) });
             }
@@ -619,6 +599,20 @@ public static partial class VocabularyEndpoints
         await bookService.DeleteAsync(id);
         return ApiResponse.Ok(new BoolResponse { Success = true });
     }
+
+    // The one normalization behind the single-question and batch endpoints, so an item answers
+    // exactly what the single endpoint answers the same request: the direction is drawn when the
+    // request leaves it unset, and blank optional identifiers count as absent, so a caller cannot
+    // ask for the meaning or unit named "".
+    private static Task<VocabularyQuestion> CreateQuestionAsync(VocabularyService vocabularyService,
+        string wordId, string bookId, bool? chineseToEnglish, string? meaningId, string? unitId, bool? sameEntryKind) =>
+        vocabularyService.CreateQuestionAsync(
+            wordId,
+            bookId,
+            chineseToEnglish ?? Random.Shared.Next(2) == 0,
+            string.IsNullOrWhiteSpace(meaningId) ? null : meaningId.Trim(),
+            string.IsNullOrWhiteSpace(unitId) ? null : unitId.Trim(),
+            sameEntryKind == true);
 
     /// <summary>
     /// Resolves the paging a list endpoint was asked for.

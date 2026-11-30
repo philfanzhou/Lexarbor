@@ -22,7 +22,7 @@ public sealed class VocabularyPlanStatsRepository(LearningDbContext context) : I
             await context.Database.ExecuteSqlRawAsync("SET TRANSACTION READ ONLY", cancellationToken).ConfigureAwait(false);
             var plans = new List<VocabPlan>();
             var reactivations = new Dictionary<Guid, VocabularyPlanReactivation>();
-            // One plan query also reads each plan's latest reactivate and the latest complete before it (ADR-0019 continuous plans).
+            // One plan query also reads each plan's latest reactivate and the latest complete before it for continuous plans.
             await using (var rows = await LearningCommands.ExecuteReaderAsync(context, """
                 SELECT p.id, p.student_id, p.segments, p.status::integer, p.total_words, p.created_at, p.updated_at,
                     r.created_at, c.created_at, p.version
