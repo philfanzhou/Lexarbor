@@ -20,7 +20,7 @@ public sealed class VocabularyCheckInCalendarTests
         var service = new VocabularyCheckInService(new History(new(true, [plan], [date])),
             new Clock(instant), new LearningCalendar(TimeZoneInfo.Utc));
 
-        var result = await service.GetAsync(Guid.NewGuid(), date, date);
+        var result = await service.GetAsync(Guid.NewGuid(), date, date, cancellationToken: TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal(1, result.CurrentStreak);
