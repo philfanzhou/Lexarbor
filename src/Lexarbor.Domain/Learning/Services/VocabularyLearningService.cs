@@ -129,7 +129,7 @@ public sealed partial class VocabularyLearningService
         var now = DateTimeOffset.UtcNow;
         var pending = await _questionRepository.FindPendingByKindAsync(studentId, VocabQuestionKind.Review, true, now, cancellationToken).ConfigureAwait(false);
         return pending is not null ? VocabNextQuestionOutcome.Next(pending)
-            : await ServeNextReviewAsync(studentId, null, now, cancellationToken).ConfigureAwait(false);
+            : await ServeNextFreeReviewAsync(studentId, now, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task RequireNoActivePlanAsync(Guid studentId, CancellationToken cancellationToken)
@@ -817,8 +817,8 @@ public sealed partial class VocabularyLearningService
     /// Free review scans all due cards in order, independently of daily assignments.
     /// The saved target is reused in review mode; Lexarbor chooses the question type.
     /// </summary>
-    private async Task<VocabNextQuestionOutcome> ServeNextReviewAsync(
-        Guid studentId, Guid? planId, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task<VocabNextQuestionOutcome> ServeNextFreeReviewAsync(
+        Guid studentId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         MemoryCardCursor? cursor = null;
         var sawDue = false;
@@ -834,7 +834,7 @@ public sealed partial class VocabularyLearningService
                 cancellationToken.ThrowIfCancellationRequested();
                 var key = new CardKey(card.WordKey, card.MeaningKey);
                 if (paused.Contains(key)) continue;
-                var question = await CreateReviewQuestionAsync(studentId, planId, key, card.State, now, cancellationToken).ConfigureAwait(false);
+                var question = await CreateReviewQuestionAsync(studentId, planId: null, key, card.State, now, cancellationToken).ConfigureAwait(false);
                 if (question is null) continue;
                 cancellationToken.ThrowIfCancellationRequested();
                 await _questionRepository.AddRangeAsync([question], cancellationToken).ConfigureAwait(false);
