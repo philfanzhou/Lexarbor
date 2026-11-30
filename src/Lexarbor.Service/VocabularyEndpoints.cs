@@ -600,17 +600,6 @@ public static partial class VocabularyEndpoints
         return ApiResponse.Ok(new BoolResponse { Success = true });
     }
 
-    /// <summary>
-    /// Resolves the paging a list endpoint was asked for.
-    /// </summary>
-    /// <remarks>
-    /// The parameters are nullable because they are optional, and they were not:
-    /// bound as plain integers with ThrowOnBadRequest set, a request that omitted
-    /// them was rejected as malformed rather than taking the documented defaults,
-    /// so "a missing page is treated as 1" held for <c>page=0</c> and not for a
-    /// request with no query string at all. That is the shape a caller reaches
-    /// for first, and the 400 it got said only "The request is invalid."
-    /// </remarks>
     // The one normalization behind the single-question and batch endpoints, so an item answers
     // exactly what the single endpoint answers the same request: the direction is drawn when the
     // request leaves it unset, and blank optional identifiers count as absent, so a caller cannot
@@ -625,6 +614,17 @@ public static partial class VocabularyEndpoints
             string.IsNullOrWhiteSpace(unitId) ? null : unitId.Trim(),
             sameEntryKind == true);
 
+    /// <summary>
+    /// Resolves the paging a list endpoint was asked for.
+    /// </summary>
+    /// <remarks>
+    /// The parameters are nullable because they are optional, and they were not:
+    /// bound as plain integers with ThrowOnBadRequest set, a request that omitted
+    /// them was rejected as malformed rather than taking the documented defaults,
+    /// so "a missing page is treated as 1" held for <c>page=0</c> and not for a
+    /// request with no query string at all. That is the shape a caller reaches
+    /// for first, and the 400 it got said only "The request is invalid."
+    /// </remarks>
     private static (int Page, int Size) NormalizePaging(int? requestedPage, int? requestedSize)
     {
         var page = requestedPage is null or 0 ? 1 : requestedPage.Value;
