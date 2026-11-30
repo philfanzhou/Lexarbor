@@ -102,7 +102,8 @@ function openBookWords(book: Book) {
 }
 
 async function handleSubmit() {
-  await formRef.value?.validate()
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
   try {
     if (editingId.value) {
       await updateBook(form.value as Book)
@@ -129,7 +130,12 @@ async function handleSubmit() {
 }
 
 async function handleDelete(book: Book) {
-  await ElMessageBox.confirm(`确认删除教材「${book.bookName}」？`, '确认删除', { type: 'warning' })
+  try {
+    await ElMessageBox.confirm(`确认删除教材「${book.bookName}」？`, '确认删除', { type: 'warning' })
+  } catch {
+    // Cancelled before any request; nothing changed.
+    return
+  }
   try {
     await deleteBook(book.id)
     ElMessage.success('删除成功')

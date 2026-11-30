@@ -10,16 +10,16 @@ import { settingGroups } from '@/services/settingsLabels'
  * component; the settings shell remounts it for each route, so every page starts without a draft.
  */
 export const settingsPages = [
-  { path: '', name: 'settings-overview', label: '概览', component: SettingsOverviewView },
-  { path: 'all', name: 'settings-all', label: '全部配置', component: SettingsAllView },
+  { path: '', name: 'settings-overview', component: SettingsOverviewView },
+  { path: 'all', name: 'settings-all', component: SettingsAllView },
   ...settingGroups.map(group => ({
-    path: group.path.slice('/settings/'.length), name: `settings-${group.id}`, label: group.label,
+    path: group.path.slice('/settings/'.length), name: `settings-${group.id}`,
     component: SettingsGroupView, props: { groupId: group.id }
   })),
   // The business API keys are kept in the database, not in configuration: the page stays beside
   // the configuration categories, outside the catalog.
-  { path: 'api-keys', name: 'settings-api-keys', label: '接入 API Key', component: BusinessApiKeysPanel }
-] satisfies (RouteRecordRaw & { label: string })[]
+  { path: 'api-keys', name: 'settings-api-keys', component: BusinessApiKeysPanel }
+] satisfies RouteRecordRaw[]
 
 /** The full paths the hosted sign-in may return to; they mirror the backend's allowlist. */
 export const settingsReturnRoutes: string[] = settingsPages.map(page => page.path ? `/settings/${page.path}` : '/settings')
