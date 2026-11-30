@@ -197,7 +197,6 @@ public class VocabIssuedQuestionRepository : IVocabIssuedQuestionRepository
 
     public async Task LockNewWordAnswersAsync(Guid studentId, string wordKey, CancellationToken cancellationToken = default)
     {
-        if (!_dbContext.Database.IsRelational()) return;
         var key = $"Student/vocab/new-word-answer/{studentId:N}/{wordKey}";
         await _dbContext.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0))", cancellationToken).ConfigureAwait(false);

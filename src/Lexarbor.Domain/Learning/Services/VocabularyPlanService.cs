@@ -275,7 +275,7 @@ public sealed class VocabularyPlanService
             return;
         }
 
-        // Student on a teacher-controlled plan may only expand the scope or raise dailyNewWords (ADR-0019).
+        // Student on a teacher-controlled plan may only expand the scope or raise dailyNewWords.
         if (segments is not null && !IsExpansion(plan.Segments, segments))
         {
             throw new VocabPlanForbiddenException("A student can only expand the scope of a teacher-controlled plan.");

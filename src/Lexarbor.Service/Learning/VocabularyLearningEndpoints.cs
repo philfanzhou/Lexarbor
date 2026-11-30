@@ -14,8 +14,9 @@ using static Lexarbor.Learning.Service.VocabularyCatalogErrorCodes;
 namespace Lexarbor.Learning.Service;
 
 /// <summary>
-/// Trusted internal vocabulary endpoints. Portals authorize student identity; the server Beijing clock
-/// selects the learning day. Client date/timezone fields are validated compatibility hints only.
+/// Trusted internal vocabulary endpoints. Portals authorize student identity; the server's learning
+/// calendar (<see cref="LearningCalendar"/>, zone from VocabularyLearning:TimeZone) selects the learning
+/// day. Client date/timezone fields are validated compatibility hints only.
 /// Question responses never contain correct-answer metadata before judging.
 /// </summary>
 public static class VocabularyLearningEndpoints
@@ -228,7 +229,7 @@ public static class VocabularyLearningEndpoints
     /// <summary>The server decides the learning day; the client's localDate and offset are only range-checked.</summary>
     private static DateOnly LearningToday(HttpContext context) =>
         context.RequestServices.GetRequiredService<LearningCalendar>()
-            .Today(context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System);
+            .Today(context.RequestServices.GetRequiredService<TimeProvider>());
 
     private static bool IsTimezoneInRange(int tzOffsetMinutes) =>
         tzOffsetMinutes >= MinTimezoneOffsetMinutes && tzOffsetMinutes <= MaxTimezoneOffsetMinutes;

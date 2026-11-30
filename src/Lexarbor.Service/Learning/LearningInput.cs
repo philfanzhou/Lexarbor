@@ -16,4 +16,16 @@ internal static class LearningInput
         return !request.Query.TryGetValue(key, out var values) ||
             (values.Count == 1 && int.TryParse(values[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out value));
     }
+
+    /// <summary>
+    /// True when the query omits <c>tzOffsetMinutes</c> (so <paramref name="offset"/> is 0) or
+    /// names it exactly once with an invariant integer between -720 and 840.
+    /// </summary>
+    internal static bool TryReadTimeZoneOffset(HttpRequest request, out int offset)
+    {
+        offset = 0;
+        return !request.Query.TryGetValue("tzOffsetMinutes", out var values) ||
+            (values.Count == 1 && int.TryParse(values[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out offset)
+             && offset is >= -720 and <= 840);
+    }
 }

@@ -22,7 +22,7 @@ public sealed class VocabularyCheckInService(IVocabularyCheckInRepository reposi
         if (to < from || to.DayNumber - from.DayNumber + 1 > MaxRangeDays)
             throw new ArgumentOutOfRangeException(nameof(to), "Send a date range of at most 62 days.");
         cancellationToken.ThrowIfCancellationRequested();
-        var today = LocalDate(clock.GetUtcNow(), tzOffsetMinutes);
+        var today = LocalDate(clock.GetUtcNow());
         var history = await repository.ReadAsync(studentId, cancellationToken).ConfigureAwait(false);
         if (!history.StudentExists) return null;
 
@@ -57,17 +57,17 @@ public sealed class VocabularyCheckInService(IVocabularyCheckInRepository reposi
         return new VocabularyCheckIns(studentId, today, firstPlanDate, checkedIn.Count, streak, days);
     }
 
-    private DateOnly LocalDate(DateTimeOffset instant, int tzOffsetMinutes) =>
+    private DateOnly LocalDate(DateTimeOffset instant) =>
         calendar.From(instant);
 
     private PlanCoverage Coverage(VocabularyCheckInPlan plan, DateOnly today, int tzOffsetMinutes)
     {
-        var start = LocalDate(plan.CreatedAt, tzOffsetMinutes);
-        var end = plan.Status == VocabPlanStatus.Active ? today : LocalDate(plan.UpdatedAt, tzOffsetMinutes);
+        var start = LocalDate(plan.CreatedAt);
+        var end = plan.Status == VocabPlanStatus.Active ? today : LocalDate(plan.UpdatedAt);
         if (plan.Reactivation is not { } reactivation) return new(start, end, null, null);
-        // The days between completion and reactivation of a restored plan are not covered (ADR-0019 continuous plans).
-        return new(start, end, LocalDate(reactivation.CompletedAt, tzOffsetMinutes).AddDays(1),
-            LocalDate(reactivation.ReactivatedAt, tzOffsetMinutes).AddDays(-1));
+        // The days between completion and reactivation of a restored plan are not covered for continuous plans.
+        return new(start, end, LocalDate(reactivation.CompletedAt).AddDays(1),
+            LocalDate(reactivation.ReactivatedAt).AddDays(-1));
     }
 
     private sealed record PlanCoverage(DateOnly Start, DateOnly End, DateOnly? GapStart, DateOnly? GapEnd)

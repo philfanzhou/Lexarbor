@@ -524,7 +524,7 @@ public sealed partial class VocabularyLearningService
         return word.Select(item => ToDailyWord(item) with { UsesFamilyQuota = usesFamilyQuota, Source = item.Source });
     }
 
-    /// <summary>Cards keyed by a pending notebook item wait for approval and are not scheduled (ADR-0027).</summary>
+    /// <summary>Cards keyed by a pending notebook item wait for approval and are not scheduled.</summary>
     private async Task<IReadOnlySet<CardKey>> ReadPausedCardKeysAsync(Guid studentId, CancellationToken cancellationToken) =>
         _notebookSource is null ? new HashSet<CardKey>()
             : await _notebookSource.ReadPausedCardKeysAsync(studentId, cancellationToken).ConfigureAwait(false);
@@ -656,7 +656,7 @@ public sealed partial class VocabularyLearningService
     {
         if (bookId == VocabNotebook.SubmissionBookId)
         {
-            // Learning waits for approval (ADR-0027): a target saved from a meaning submission continues at the
+            // Learning waits for approval: a target saved from a meaning submission continues at the
             // approved catalog meaning; while the submission is pending, rejected or changed it gets no question.
             var location = _notebookSource is null ? null : await _notebookSource.ResolveSubmissionCardAsync(
                 studentId, new CardKey(entry.NormalizedWord, entry.MeaningKey), entry.MeaningId, cancellationToken).ConfigureAwait(false);

@@ -11,7 +11,7 @@ public enum VocabNotebookItemStatus : short
     Rejected = 3,
 }
 
-/// <summary>Who added a notebook item; only a teacher can remove an item a teacher added (ADR-0027).</summary>
+/// <summary>Who added a notebook item; only a teacher can remove an item a teacher added.</summary>
 public enum VocabNotebookActorType : short
 {
     Student = 1,
