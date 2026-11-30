@@ -74,7 +74,7 @@ public sealed partial class VocabularyLearningService
     {
         var plan = await RequireActivePlanAsync(studentId, cancellationToken).ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow;
-        var day = await GetOrCreateDayAsync(plan, localDate, tolerateCatalogFailure: false, cancellationToken).ConfigureAwait(false);
+        var day = await GetOrCreateDayAsync(plan, localDate, cancellationToken).ConfigureAwait(false);
         await TryCompleteDayAsync(day, cancellationToken).ConfigureAwait(false);
 
         var allDue = await _cardRepository.CountDueAsync(studentId, now, cancellationToken).ConfigureAwait(false);
@@ -291,15 +291,14 @@ public sealed partial class VocabularyLearningService
 
     /// <summary>
     /// Read or create the two fixed daily lists, preserving completed legacy days.
-    /// During answer handling, catalog failure defers legacy conversion without freezing an incomplete list.
-    /// Other paths propagate catalog failures without writing a new daily row.
+    /// Catalog failures propagate before a new daily row is saved.
     /// </summary>
     private async Task<VocabPlanDay> GetOrCreateDayAsync(
-        VocabPlan plan, DateOnly localDate, bool tolerateCatalogFailure, CancellationToken cancellationToken, string? answeredNewWord = null)
+        VocabPlan plan, DateOnly localDate, CancellationToken cancellationToken)
     {
         for (var retry = 0; ; retry++)
         {
-            var (day, exists, changed) = await PrepareDayAsync(plan, localDate, tolerateCatalogFailure, cancellationToken, answeredNewWord).ConfigureAwait(false);
+            var (day, exists, changed) = await PrepareDayAsync(plan, localDate, tolerateCatalogFailure: false, cancellationToken).ConfigureAwait(false);
             if (!changed) return day;
             try
             {
@@ -336,7 +335,7 @@ public sealed partial class VocabularyLearningService
         for (var attemptIndex = 0; ; attemptIndex++)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var day = await GetOrCreateDayAsync(plan, localDate, tolerateCatalogFailure: false, cancellationToken).ConfigureAwait(false);
+            var day = await GetOrCreateDayAsync(plan, localDate, cancellationToken).ConfigureAwait(false);
             var current = await _planRepository.FindByIdAsync(plan.Id, cancellationToken).ConfigureAwait(false);
             if (current is null || current.Version != plan.Version)
             {
