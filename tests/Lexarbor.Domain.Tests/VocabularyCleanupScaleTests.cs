@@ -35,7 +35,6 @@ public class VocabularyCleanupScaleTests
             Assert.Equal(4, await db.Vocabularies.CountAsync(TestContext.Current.CancellationToken));
             Assert.Equal(5, await db.VocabularyMeanings.CountAsync(TestContext.Current.CancellationToken));
             Assert.True(await db.VocabularyBooks.AnyAsync(b => b.Id == "large", TestContext.Current.CancellationToken));
-            await ForeignKeysAsync(db);
             Assert.Equal(0, await TempTableCountAsync(db));
             TestContext.Current.TestOutputHelper!.WriteLine(string.Join("\n\n", probe.Statements));
             TestContext.Current.TestOutputHelper.WriteLine("20000 meanings and 20000 affected orphan words deleted; two book entities materialized; FK check empty.");

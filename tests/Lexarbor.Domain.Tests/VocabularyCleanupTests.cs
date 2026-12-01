@@ -45,7 +45,6 @@ public class VocabularyCleanupTests : TestBase
         Assert.Equal(bBefore, JsonSerializer.Serialize(await _dbContext.VocabularyMeanings.AsNoTracking().Where(m => m.BookId == "B").ToListAsync(TestContext.Current.CancellationToken)));
         if (action != "delete") Assert.Equal(bookBefore, JsonSerializer.Serialize(await _dbContext.VocabularyBooks.AsNoTracking().SingleAsync(b => b.Id == "A", TestContext.Current.CancellationToken)));
         else Assert.False(await _dbContext.VocabularyBooks.AnyAsync(b => b.Id == "A", TestContext.Current.CancellationToken));
-        await ForeignKeysAsync(_dbContext);
         Assert.Equal(0, await TempTableCountAsync(_dbContext));
     }
 
@@ -112,7 +111,6 @@ public class VocabularyCleanupTests : TestBase
         await Assert.ThrowsAsync<InvalidOperationException>(() => Service(context).CommitAsync("A", Selection("delete"), TestContext.Current.CancellationToken));
         Assert.Equal(before, await StateAsync(context));
         Assert.Equal(0, await TempTableCountAsync(context));
-        await ForeignKeysAsync(context);
         Assert.True((await Service(context).CommitAsync("A", Selection("delete"), TestContext.Current.CancellationToken)).DeletedBook);
     }
 
@@ -146,10 +144,7 @@ public class VocabularyCleanupTests : TestBase
         Words = await db.Vocabularies.AsNoTracking().OrderBy(v => v.Id).ToListAsync(TestContext.Current.CancellationToken),
         Meanings = await db.VocabularyMeanings.AsNoTracking().OrderBy(m => m.Id).ToListAsync(TestContext.Current.CancellationToken)
     });
-    // PostgreSQL enforces every foreign key on each statement, so a committed
-    // state cannot hold a dangling reference; the check SQLite needed is a
-    // no-op kept for the callers' readability.
-    internal static Task ForeignKeysAsync(VocabularyDbContext db) => Task.CompletedTask;
+
     internal static async Task<int> TempTableCountAsync(VocabularyDbContext db)
     {
         await db.Database.OpenConnectionAsync(TestContext.Current.CancellationToken);

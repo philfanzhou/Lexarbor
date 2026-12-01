@@ -34,7 +34,6 @@ public class VocabularyCleanupConcurrencyTests
             var word = await verify.Vocabularies.SingleAsync(v => v.Word == "exclusive", TestContext.Current.CancellationToken);
             Assert.Equal(!cleanupFirst, word.Id == "only-a");
             Assert.True(await verify.VocabularyMeanings.AnyAsync(m => m.BookId == "B" && m.VocabularyId == word.Id, TestContext.Current.CancellationToken));
-            await ForeignKeysAsync(verify);
         });
     }
 
@@ -57,7 +56,6 @@ public class VocabularyCleanupConcurrencyTests
                     else if (action == "removeWords") await Assert.ThrowsAsync<ConflictException>(() => Service(second).CommitAsync("A", Selection(action), TestContext.Current.CancellationToken));
                     else await Assert.ThrowsAsync<ResourceNotFoundException>(() => Service(second).CommitAsync("A", Selection(action), TestContext.Current.CancellationToken));
                 });
-            await ForeignKeysAsync(first);
         });
     }
 
@@ -99,7 +97,6 @@ public class VocabularyCleanupConcurrencyTests
             await Service(db).CommitAsync("A", Selection(action), TestContext.Current.CancellationToken);
             if (action == "delete") await Assert.ThrowsAsync<ResourceNotFoundException>(() => ImportAsync(db, "A"));
             else await ImportAsync(db, "A");
-            await ForeignKeysAsync(db);
         });
     }
 
@@ -122,7 +119,6 @@ public class VocabularyCleanupConcurrencyTests
             finally { release.TrySetResult(); }
             var result = await cleanup;
             Assert.Equal((3, 1, true), (result.DeletedMeaningCount, result.DeletedWordCount, result.DeletedBook));
-            await ForeignKeysAsync(db);
         });
     }
 

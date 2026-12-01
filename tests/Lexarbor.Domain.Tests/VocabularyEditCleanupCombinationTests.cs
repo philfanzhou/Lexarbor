@@ -69,7 +69,6 @@ public class VocabularyEditCleanupCombinationTests
             Assert.Equal(historicalBefore, JsonSerializer.Serialize(await verify.Vocabularies.AsNoTracking()
                 .SingleAsync(v => v.Id == "historical", TestContext.Current.CancellationToken)));
             Assert.Equal(action != "delete", await verify.VocabularyBooks.AnyAsync(b => b.Id == "A", TestContext.Current.CancellationToken));
-            await ForeignKeysAsync(verify);
         });
     }
 
@@ -106,7 +105,6 @@ public class VocabularyEditCleanupCombinationTests
                     Meanings(db).ReplaceAsync("A", "shared", "b1", null, "revived", null, TestContext.Current.CancellationToken));
 
             Assert.Equal(after, await StateAsync(db));
-            await ForeignKeysAsync(db);
         });
     }
 
@@ -137,7 +135,6 @@ public class VocabularyEditCleanupCombinationTests
             // A later edit of the word whose last reference the cleanup removed is 404.
             await Assert.ThrowsAsync<ResourceNotFoundException>(() =>
                 Words(db).ReplaceAsync("only-a", "again", null, null, TestContext.Current.CancellationToken));
-            await ForeignKeysAsync(verify);
         });
     }
 
@@ -162,7 +159,6 @@ public class VocabularyEditCleanupCombinationTests
             await using var verify = new VocabularyDbContext(options);
             Assert.Equal("still-shared", (await verify.Vocabularies.AsNoTracking()
                 .SingleAsync(v => v.Id == "shared", TestContext.Current.CancellationToken)).Word);
-            await ForeignKeysAsync(verify);
         });
     }
 
@@ -215,7 +211,6 @@ public class VocabularyEditCleanupCombinationTests
             Assert.True(await verify.Vocabularies.AnyAsync(v => v.Id == "shared", TestContext.Current.CancellationToken));
             Assert.True(await verify.VocabularyMeanings.AnyAsync(m => m.Id == "b1", TestContext.Current.CancellationToken));
             Assert.True(await verify.Vocabularies.AnyAsync(v => v.Id == "historical", TestContext.Current.CancellationToken));
-            await ForeignKeysAsync(verify);
         });
     }
 
