@@ -26,11 +26,11 @@ public sealed class VocabularyCheckInService(IVocabularyCheckInRepository reposi
         var history = await repository.ReadAsync(studentId, cancellationToken).ConfigureAwait(false);
         if (!history.StudentExists) return null;
 
-        return Project(studentId, history, from, to, today, tzOffsetMinutes, cancellationToken);
+        return Project(studentId, history, from, to, today, cancellationToken);
     }
 
     public VocabularyCheckIns Project(Guid studentId, VocabularyCheckInHistory history, DateOnly from, DateOnly to,
-        DateOnly today, int tzOffsetMinutes, CancellationToken cancellationToken)
+        DateOnly today, CancellationToken cancellationToken)
     {
         var coverage = history.Plans.Select(plan => Coverage(plan, today)).ToList();
         var checkedIn = history.CheckedInDates.ToHashSet();
