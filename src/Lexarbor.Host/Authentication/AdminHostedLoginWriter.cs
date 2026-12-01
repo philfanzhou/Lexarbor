@@ -81,14 +81,14 @@ public static class AdminHostedLoginWriter
     /// the fixed 503. No pending sign-in is ever created for a rejected input.
     /// </summary>
     public static Task WriteStartFailureAsync(HttpContext context, AdminStartFailure failure) => failure switch
-        {
-            AdminStartFailure.InvalidReturnUrl => ApiResponse
-                .BadRequest("The login return target is invalid.").ExecuteAsync(context),
-            AdminStartFailure.AuthorityUnreachable => ApiResponse
-                .BadGateway("The authentication provider is unavailable.").ExecuteAsync(context),
-            _ => ApiResponse
-                .ServiceUnavailable("Hosted authentication is not configured.").ExecuteAsync(context),
-        };
+    {
+        AdminStartFailure.InvalidReturnUrl => ApiResponse
+            .BadRequest("The login return target is invalid.").ExecuteAsync(context),
+        AdminStartFailure.AuthorityUnreachable => ApiResponse
+            .BadGateway("The authentication provider is unavailable.").ExecuteAsync(context),
+        _ => ApiResponse
+            .ServiceUnavailable("Hosted authentication is not configured.").ExecuteAsync(context),
+    };
 
     /// <summary>The session-status endpoint's fixed shape: the authorized administrator
     /// identity's display name and roles — never a token, never another reason.</summary>
