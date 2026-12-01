@@ -47,7 +47,7 @@ public static class VocabularyRosterEndpoints
         {
             plans.TryGetValue(id, out var plan);
             var count = counts.GetValueOrDefault(id);
-            var days = checkIns.Project(id, histories[id], today.AddDays(-7), today, today, offset, ct);
+            var days = checkIns.Project(id, histories[id], today.AddDays(-7), today, today, ct);
             result.Add(new Summary(id, today, offset, count?.Mastered ?? 0, count?.Due ?? 0, count?.ErrorProne ?? 0,
                 VocabularyOverviewResponse.DescribePlan(plan), VocabularyCheckInResponse.From(days).Data,
                 plan is null ? null : progress.GetValueOrDefault(plan.Id)));
