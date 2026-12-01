@@ -80,21 +80,19 @@ public static class AdminHostedLoginWriter
     /// fixed 400 body, an unreachable authority the fixed 502, and the unconfigured degradation
     /// the fixed 503. No pending sign-in is ever created for a rejected input.
     /// </summary>
-    public static Task WriteStartFailureAsync(HttpContext context, AdminStartFailure failure,
-        CancellationToken cancellationToken) => failure switch
-        {
-            AdminStartFailure.InvalidReturnUrl => ApiResponse
-                .BadRequest("The login return target is invalid.").ExecuteAsync(context),
-            AdminStartFailure.AuthorityUnreachable => ApiResponse
-                .BadGateway("The authentication provider is unavailable.").ExecuteAsync(context),
-            _ => ApiResponse
-                .ServiceUnavailable("Hosted authentication is not configured.").ExecuteAsync(context),
-        };
+    public static Task WriteStartFailureAsync(HttpContext context, AdminStartFailure failure) => failure switch
+    {
+        AdminStartFailure.InvalidReturnUrl => ApiResponse
+            .BadRequest("The login return target is invalid.").ExecuteAsync(context),
+        AdminStartFailure.AuthorityUnreachable => ApiResponse
+            .BadGateway("The authentication provider is unavailable.").ExecuteAsync(context),
+        _ => ApiResponse
+            .ServiceUnavailable("Hosted authentication is not configured.").ExecuteAsync(context),
+    };
 
     /// <summary>The session-status endpoint's fixed shape: the authorized administrator
     /// identity's display name and roles — never a token, never another reason.</summary>
-    public static Task WriteSessionStatusAsync(HttpContext context, ClaimsPrincipal? presented,
-        CancellationToken cancellationToken)
+    public static Task WriteSessionStatusAsync(HttpContext context, ClaimsPrincipal? presented)
     {
         // The presented principal is whichever authorized administrator credential reached the
         // endpoint — the hosted session, or a Bearer token through the scheme selector; an

@@ -69,7 +69,7 @@ public static class AdminAuthEndpoints
             || (values.Count == 1 && (target = AdminLoginReturnTarget.Normalize(values[0])) is null))
         {
             await AdminHostedLoginWriter.WriteStartFailureAsync(
-                context, AdminStartFailure.InvalidReturnUrl, context.RequestAborted);
+                context, AdminStartFailure.InvalidReturnUrl);
             return;
         }
 
@@ -86,7 +86,7 @@ public static class AdminAuthEndpoints
         {
             context.RequestAborted.ThrowIfCancellationRequested();
             await AdminHostedLoginWriter.WriteStartFailureAsync(
-                context, AdminStartFailure.AuthorityUnreachable, context.RequestAborted);
+                context, AdminStartFailure.AuthorityUnreachable);
         }
     }
 
@@ -115,7 +115,7 @@ public static class AdminAuthEndpoints
     {
         var session = await context.AuthenticateAsync(AdminAuthenticationSource.SessionScheme);
         await AdminHostedLoginWriter.WriteSessionStatusAsync(
-            context, session.Succeeded ? session.Principal! : context.User, context.RequestAborted);
+            context, session.Succeeded ? session.Principal! : context.User);
     }
 
     /// <summary>
@@ -198,7 +198,7 @@ public static class AdminAuthEndpoints
     private static async Task DegradedStart(HttpContext context)
     {
         await AdminHostedLoginWriter.WriteStartFailureAsync(
-            context, AdminStartFailure.NotConfigured, context.RequestAborted);
+            context, AdminStartFailure.NotConfigured);
     }
 
     /// <summary>
