@@ -130,6 +130,21 @@ public sealed partial class MeaningSubmissionEndpointTests : IAsyncLifetime
         Assert.Equal("default", pronunciation.GetProperty("us").GetProperty("source").GetString());
     }
 
+    [Theory]
+    [InlineData(1073741825, 4)]
+    [InlineData(int.MaxValue, 2)]
+    public async Task AdminSubmissions_OffsetBeyondInt32_ReturnsEmptyPageWithTotal(int page, int size)
+    {
+        await Data(await Post("/integration/meaning-submissions",
+            new { word = "serendipity", partOfSpeech = "n.", meaning = "意外发现" }, _submissionKey));
+
+        var result = await ReadAdmin($"/admin/meaning-submissions?page={page}&size={size}");
+
+        Assert.Empty(result.GetProperty("items").EnumerateArray());
+        Assert.Equal(1, result.GetProperty("totalCount").GetInt32());
+        Assert.Equal(1, result.GetProperty("totalPage").GetInt32());
+    }
+
     [Fact]
     public async Task SubmitReviewAndLookup_RoundTrip()
     {

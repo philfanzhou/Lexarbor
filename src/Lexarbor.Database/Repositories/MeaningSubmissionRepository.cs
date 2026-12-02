@@ -64,12 +64,15 @@ public sealed class MeaningSubmissionRepository : IMeaningSubmissionRepository
         if (reviewerKind != null)
             query = reviewerKind == "unknown" ? query.Where(item => item.ReviewerKind == null) : query.Where(item => item.ReviewerKind == reviewerKind);
         var total = await query.CountAsync(cancellationToken);
+        var offset = ((long)page - 1) * size;
+        if (offset > int.MaxValue) return ([], total);
+
         // Pending work is reviewed oldest first; reviewed history reads newest first.
         // Ordered by id as well, so equal timestamps page stably.
         var ordered = status == MeaningSubmissionStatus.Pending
             ? query.OrderBy(item => item.CreatedAtUnixMs).ThenBy(item => item.Id)
             : query.OrderByDescending(item => item.ReviewedAtUnixMs).ThenBy(item => item.Id);
-        var entities = await ordered.Skip((page - 1) * size).Take(size).ToListAsync(cancellationToken);
+        var entities = await ordered.Skip((int)offset).Take(size).ToListAsync(cancellationToken);
         return (entities.Select(ToModel).ToList(), total);
     }
 
