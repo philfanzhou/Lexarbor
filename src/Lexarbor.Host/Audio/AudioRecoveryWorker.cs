@@ -24,18 +24,17 @@ public sealed class AudioRecoveryWorker(IServiceScopeFactory scopes, AudioRuntim
                         try
                         {
                             await using var scope = scopes.CreateAsyncScope();
-                            var service = new AudioRecoveryService(scope.ServiceProvider.GetRequiredService<IAudioUploadRepository>(),
-                                new RecoveryStore(operation), new(true, snapshot.Bucket, snapshot.KeyPrefix, snapshot.RecoveryBatchSize,
-                                    snapshot.OperationTimeoutSeconds, snapshot.RecoveryLeaseSeconds, snapshot.RecoveryRetrySeconds,
-                                    snapshot.RecoveryMaxRetrySeconds, snapshot.RecoveryRecheckSeconds), clock);
+                            var store = new RecoveryStore(operation);
+                            var settings = new AudioRecoverySettings(true, snapshot.Bucket, snapshot.KeyPrefix, snapshot.RecoveryBatchSize,
+                                snapshot.OperationTimeoutSeconds, snapshot.RecoveryLeaseSeconds, snapshot.RecoveryRetrySeconds,
+                                snapshot.RecoveryMaxRetrySeconds, snapshot.RecoveryRecheckSeconds);
+                            var service = new AudioRecoveryService(
+                                scope.ServiceProvider.GetRequiredService<IAudioUploadRepository>(), store, settings, clock);
                             var result = await service.RunBatchAsync(stoppingToken);
                             // Each queue gets a bounded batch so abandoned uploads
                             // cannot starve explicitly authorized invalidations.
                             var invalidations = new AudioInvalidationRecoveryService(
-                                scope.ServiceProvider.GetRequiredService<IAudioInvalidationRepository>(), new RecoveryStore(operation),
-                                new(true, snapshot.Bucket, snapshot.KeyPrefix, snapshot.RecoveryBatchSize,
-                                    snapshot.OperationTimeoutSeconds, snapshot.RecoveryLeaseSeconds, snapshot.RecoveryRetrySeconds,
-                                    snapshot.RecoveryMaxRetrySeconds, snapshot.RecoveryRecheckSeconds), clock);
+                                scope.ServiceProvider.GetRequiredService<IAudioInvalidationRepository>(), store, settings, clock);
                             var invalidated = await invalidations.RunBatchAsync(stoppingToken);
                             if (invalidated.Failed > 0) logger.LogWarning("Audio invalidation will retry {Count} object operations.", invalidated.Failed);
                             if (result.Failed > 0) logger.LogWarning("Audio recovery will retry {Count} object operations.", result.Failed);
