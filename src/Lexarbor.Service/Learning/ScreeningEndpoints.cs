@@ -1,11 +1,11 @@
 using System.Text.Json;
-using Lexarbor.Service;
 using Lexarbor.Domain.Exceptions;
 using Lexarbor.Domain.Models;
 using Lexarbor.Domain.Services;
 using Lexarbor.Learning.Database.Entities;
 using Lexarbor.Learning.Database.Repositories;
 using Lexarbor.Learning.Domain.Services;
+using Lexarbor.Service;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -78,13 +78,29 @@ public static class ScreeningEndpoints
         var entries = await catalog.GetEntriesAsync(book.Id, null, 1, int.MaxValue, ct);
         foreach (var entry in entries.Items.DistinctBy(e => e.WordId, StringComparer.Ordinal))
         {
-            items.Add(new ScreeningItem { TaskId = request.TaskId, Position = items.Count + 1, QuestionId = Guid.NewGuid(),
-                WordId = entry.WordId, MeaningId = entry.MeaningId, Word = entry.Word, Meaning = entry.Meaning,
-                WordKey = entry.NormalizedWord, MeaningKey = entry.MeaningKey });
+            items.Add(new ScreeningItem
+            {
+                TaskId = request.TaskId,
+                Position = items.Count + 1,
+                QuestionId = Guid.NewGuid(),
+                WordId = entry.WordId,
+                MeaningId = entry.MeaningId,
+                Word = entry.Word,
+                Meaning = entry.Meaning,
+                WordKey = entry.NormalizedWord,
+                MeaningKey = entry.MeaningKey
+            });
         }
         if (items.Count == 0) return ApiResponse.Failure(422, "SCREENING_EMPTY", "The book has no words.");
-        var task = new ScreeningTask { Id = request.TaskId, StudentId = studentId, BookId = book.Id,
-            BookName = book.BookName, StartedAt = DateTimeOffset.UtcNow, Total = items.Count };
+        var task = new ScreeningTask
+        {
+            Id = request.TaskId,
+            StudentId = studentId,
+            BookId = book.Id,
+            BookName = book.BookName,
+            StartedAt = DateTimeOffset.UtcNow,
+            Total = items.Count
+        };
         return (await SelectAsync(task, items))!;
     }
 
@@ -139,8 +155,13 @@ public static class ScreeningEndpoints
             }
             else item.Choices = JsonSerializer.Serialize(choices);
         }
-        return new { questionId = review ? item.RetryId : item.QuestionId,
-            item.Word, item.Position, options = choices.Select(o => new { o.OptionId, o.Text }) };
+        return new
+        {
+            questionId = review ? item.RetryId : item.QuestionId,
+            item.Word,
+            item.Position,
+            options = choices.Select(o => new { o.OptionId, o.Text })
+        };
     }
 
     private static Task<IResult> Answer(Guid studentId, Guid taskId, AnswerRequest request, ScreeningRepository store, CancellationToken ct) =>
@@ -174,9 +195,13 @@ public static class ScreeningEndpoints
         var index = page ?? 1;
         if (index is < 1 or > 1000000) return Invalid();
         var candidates = store.Candidates(studentId);
-        return Ok(new { total = await candidates.CountAsync(ct), page = index,
+        return Ok(new
+        {
+            total = await candidates.CountAsync(ct),
+            page = index,
             reviewable = await store.Candidates(studentId, onlyUnreviewedMistakes: true).CountAsync(ct),
-            items = await candidates.Skip((index - 1) * 50).Take(50).ToListAsync(ct) });
+            items = await candidates.Skip((index - 1) * 50).Take(50).ToListAsync(ct)
+        });
     }
 
     private static Option[] Decode(string stored) => JsonSerializer.Deserialize<Option[]>(stored)!;

@@ -110,8 +110,11 @@ public sealed class BookScreeningTests
         var retry = (await Data(await client.PostAsJsonAsync(next, new { reviewQuestionId = unknown.questionId }, Ct))).GetProperty("question");
         Assert.Equal("missing", (await Data(await GetAudio(retry, student))).GetProperty("status").GetString());
         var correct = retry.GetProperty("options").EnumerateArray().Single(o => o.GetProperty("text").GetString() == "meaning-0");
-        var reviewed = await Data(await client.PostAsJsonAsync(answers, new { questionId = retry.GetProperty("questionId").GetGuid(),
-            optionId = correct.GetProperty("optionId").GetGuid() }, Ct));
+        var reviewed = await Data(await client.PostAsJsonAsync(answers, new
+        {
+            questionId = retry.GetProperty("questionId").GetGuid(),
+            optionId = correct.GetProperty("optionId").GetGuid()
+        }, Ct));
         Assert.Equal(1, reviewed.GetProperty("answered").GetInt32());
         Assert.Equal(0, (await Data(await client.GetAsync(path + "/candidates", Ct))).GetProperty("total").GetInt32());
         for (var i = 1; i < 5; i++)
@@ -179,11 +182,25 @@ public sealed class BookScreeningTests
         {
             var word = book + "-" + i;
             db.Vocabularies.Add(new VocabularyEntity { Id = word, Word = word, CreatedAt = now, UpdatedAt = now });
-            db.VocabularyMeanings.Add(new VocabularyMeaningEntity { Id = word, BookId = book, VocabularyId = word,
-                Meaning = "meaning-" + i, CreatedAt = now, UpdatedAt = now });
+            db.VocabularyMeanings.Add(new VocabularyMeaningEntity
+            {
+                Id = word,
+                BookId = book,
+                VocabularyId = word,
+                Meaning = "meaning-" + i,
+                CreatedAt = now,
+                UpdatedAt = now
+            });
             if (i == 0 && count > 1)
-                db.VocabularyMeanings.Add(new VocabularyMeaningEntity { Id = word + "-secondary", BookId = book,
-                    VocabularyId = word, Meaning = "another meaning", CreatedAt = now, UpdatedAt = now });
+                db.VocabularyMeanings.Add(new VocabularyMeaningEntity
+                {
+                    Id = word + "-secondary",
+                    BookId = book,
+                    VocabularyId = word,
+                    Meaning = "another meaning",
+                    CreatedAt = now,
+                    UpdatedAt = now
+                });
         }
         await db.SaveChangesAsync(Ct);
         return book;
