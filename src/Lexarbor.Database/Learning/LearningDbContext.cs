@@ -8,6 +8,8 @@ public class LearningDbContext : DbContext
     public LearningDbContext(DbContextOptions<LearningDbContext> options) : base(options) { }
 
     public DbSet<LearnerIdentity> Learners => Set<LearnerIdentity>();
+    public DbSet<ScreeningTask> ScreeningTasks => Set<ScreeningTask>();
+    public DbSet<ScreeningItem> ScreeningItems => Set<ScreeningItem>();
     public DbSet<UnitPracticeSession> UnitPracticeSessions => Set<UnitPracticeSession>();
     public DbSet<UnitPracticeItem> UnitPracticeItems => Set<UnitPracticeItem>();
     public DbSet<MemoryCardEntity> MemoryCards => Set<MemoryCardEntity>();
@@ -64,6 +66,10 @@ public class LearningDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
+        modelBuilder.Entity<ScreeningTask>().HasOne<LearnerIdentity>().WithMany()
+            .HasForeignKey(t => t.StudentId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ScreeningItem>().HasOne<ScreeningTask>().WithMany()
+            .HasForeignKey(i => i.TaskId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<UnitPracticeSession>().HasOne<LearnerIdentity>().WithMany()
             .HasForeignKey(s => s.StudentId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<UnitPracticeItem>().HasOne<UnitPracticeSession>().WithMany()

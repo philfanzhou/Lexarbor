@@ -1,4 +1,4 @@
-﻿# Deployment and operations
+# Deployment and operations
 
 [Application configuration key inventory](Configuration.md)
 
@@ -6,6 +6,10 @@
 ## Extra review batches
 
 Upgrade all services writing learner data before enabling `extra-review` in a client. A batch is stored in the existing plan-day JSON. An older writer can discard the review batch fields when it rewrites that day. Back up learner data before rolling back a writer after clients have started batches. See the [learner progress contract](../api/LearnerProgress.md#extra-review-after-check-in).
+
+## Book screening storage
+
+Book screening adds learner schema version 8 after the photo task upgrade. Version 9 preserves the selected task and adds pausing and switching. Deploy the version 9 host on all replicas before enabling screening clients. Tasks and their items are covered by the existing caller-schema backup and learner deletion lifecycle.
 
 ## Learner photo import storage
 

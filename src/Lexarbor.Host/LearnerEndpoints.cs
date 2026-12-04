@@ -27,7 +27,9 @@ internal static class LearnerEndpoints
             return new LearningDbContext(provider.GetRequiredService<LearningStorage>().Options(caller));
         });
         services.AddScoped<UnitPracticeRepository>();
-        services.AddScoped<IUnitPracticeAudioRepository>(provider => provider.GetRequiredService<UnitPracticeRepository>());
+        services.AddScoped<ScreeningRepository>();
+        services.AddScoped<ITaskQuestionAudioRepository>(provider => provider.GetRequiredService<UnitPracticeRepository>());
+        services.AddScoped<ITaskQuestionAudioRepository>(provider => provider.GetRequiredService<ScreeningRepository>());
         services.AddScoped<UnitPracticeQuestionSource>();
         services.AddScoped<ILearnerDirectory, LearnerDirectory>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
@@ -109,6 +111,7 @@ internal static class LearnerEndpoints
             return Results.NoContent();
         });
         group.MapUnitPractice();
+        group.MapScreening();
         group.MapVocabularyPlan();
         group.MapVocabularyNotebook();
         group.MapVocabularyFamily();

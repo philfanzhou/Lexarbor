@@ -1,5 +1,15 @@
 # Learner progress API
 
+## Book screening
+
+Under `/learning/v1/api/vocabulary/students/{studentId}/screening`, GET returns the latest task and pending notebook candidate count. POST with `{taskId,bookId}` starts a whole-book screening. One active book is allowed per learner. Starting the selected unfinished book resumes it. To change books, include the displayed task ID as `previousTaskId`. Switching pauses the original task and resumes the unfinished task for the selected book, including any issued question. A stale selection returns 409. Completed tasks retain their candidates when another book starts.
+
+POST `/{taskId}/next` with `{}` issues or resumes the first unanswered word. Each word has one target meaning in catalog order. Choices are generated on demand and kept with the issued question. POST `/{taskId}/answers` with its `questionId` and exactly one of `optionId`, `unknown:true` or `skip:true`. Skip is valid only for a word for which the catalog could not produce a question. It increments the separate skipped count. Answer retries keep the first result. Completion occurs when answered plus skipped reaches the task total.
+
+The learner-scoped question audio endpoint also accepts issued screening and recheck question IDs. Both locales use the book and meaning frozen for that learner’s question.
+
+GET `/candidates?page=1` lists up to 50 missed or unknown meanings across the learner's books, excluding meanings already in their notebook. The list returns the global `reviewable` count of unreviewed wrong answers. POST `/reviews/next` issues or resumes the first such question across pages and books, with its owning task and the remaining count including this word. Submit it to that task’s answers endpoint and repeat until the question is null. Initially unknown words remain notebook candidates. A candidate can be checked once by sending its original `questionId` as `reviewQuestionId` to the task's next endpoint. A correct recheck clears the candidate. The existing notebook items endpoint records confirmed additions. Screening does not write daily attempts, memory cards or check-ins.
+
 A trusted backend sends its issued secret in `X-Api-Key` over HTTPS. The key needs the `learning` scope. Lexarbor derives the caller ID from the verified key. The backend authenticates the end user, checks their access to the learner, and supplies the existing student UUID. Teacher actions also carry the authorized actor. Keep keys, caller routing metadata and expected answers inside the backend.
 
 | Method and path under `/learning/v1` | Purpose |
