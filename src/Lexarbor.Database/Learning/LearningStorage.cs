@@ -108,8 +108,18 @@ public sealed class LearningStorage(string catalogConnection, params IIntercepto
             await ApplyAsync(database, "CardLocationV6.sql", token);
             current = 6;
         }
-        if (current == 6) await ApplyAsync(database, "PhotoImportTasksV7.sql", token);
-        else if (current != 7) throw new InvalidOperationException("Unsupported learner storage version.");
+        if (current == 6)
+        {
+            await ApplyAsync(database, "PhotoImportTasksV7.sql", token);
+            current = 7;
+        }
+        if (current == 7)
+        {
+            await ApplyAsync(database, "BookScreeningV8.sql", token);
+            current = 8;
+        }
+        if (current == 8) await ApplyAsync(database, "ScreeningSwitchV9.sql", token);
+        else if (current != 9) throw new InvalidOperationException("Unsupported learner storage version.");
         await transaction.CommitAsync(token);
     }
 

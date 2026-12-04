@@ -7,9 +7,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Lexarbor.Learning.Database.Repositories;
 
-public sealed class UnitPracticeRepository(LearningDbContext db) : IUnitPracticeAudioRepository
+public sealed class UnitPracticeRepository(LearningDbContext db) : ITaskQuestionAudioRepository
 {
-    public async Task<PracticeAudioTarget?> FindAudioTargetAsync(Guid studentId, Guid questionId, CancellationToken ct)
+    public async Task<TaskQuestionAudioTarget?> FindAudioTargetAsync(Guid studentId, Guid questionId, CancellationToken ct)
     {
         var target = await (from session in db.UnitPracticeSessions
                             join item in db.UnitPracticeItems on session.SessionId equals item.SessionId
