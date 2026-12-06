@@ -9,7 +9,7 @@ import type { Catalog } from './support/settingsCatalog'
 
 const secretInputs = (page: Page) => page.locator('input[type="password"]')
 // The review assistant shares the reasoning model's connection, which has its own category.
-const model = (page: Page) => control(page, '推理模型')
+const model = (page: Page) => control(page, '默认推理模型')
 const modelKey = (page: Page) => control(page, '推理 API Key')
 const modelAddress = (page: Page) => control(page, '推理服务地址')
 const reviewStatus = (page: Page) => page.getByLabel('自动审核配置状态', { exact: true })
@@ -83,6 +83,27 @@ test('each category shows its own fields, their bounds and the model it shares',
     await expect(control(page, label)).toHaveAttribute('max', max)
   }
   await expect(control(page, '语音模型')).toHaveCount(0)
+})
+
+test('changing expansion effort preserves preparation effort and the shared model', async ({ page }) => {
+  const catalog = catalogFixture()
+  stored(catalog, 'Models:Reasoning:Model', 'shared-model')
+  stored(catalog, 'Models:Tasks:Preparation:Effort', 'low')
+  await mockSettings(page, () => catalog)
+  await page.route(enrichmentUrl, async route => {
+    if (route.request().method() === 'GET') return json(route, modelOf(catalog))
+    expect(route.request().postDataJSON()).toEqual({ tasks: { expansion: { effort: 'medium' } } })
+    stored(catalog, 'Models:Tasks:Expansion:Effort', 'medium')
+    return json(route, modelOf(catalog, nextRevision))
+  })
+  await page.goto('/#/settings/text')
+  const effort = control(page, '词汇扩展思考档位')
+  await effort.selectOption('medium')
+  await save(page).click()
+  await expect(notice(page)).toContainText('已保存')
+  await expect(effort).toHaveValue('medium')
+  await expect(control(page, '词条补全与发音规划思考档位')).toHaveValue('low')
+  await expect(model(page)).toHaveValue('shared-model')
 })
 
 test('the reasoning model and US-only speech save separately with the current revision', async ({ page }) => {
@@ -337,7 +358,7 @@ for (const other of ['category', 'administrator'] as const) {
         return json(route, modelOf(catalogOf(), current))
       })
       await second.goto('/#/settings/text')
-      await control(second, '推理模型').fill('other-admin-model')
+      await model(second).fill('other-admin-model')
       await save(second).click()
       await expect(notice(second)).toContainText('已保存')
     }

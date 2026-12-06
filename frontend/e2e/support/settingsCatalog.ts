@@ -88,6 +88,16 @@ const definitions: Definition[] = [
   ["Models:Reasoning:Model", "text", "reasoning", "text", "live", "", null, null, null, "enrichment", "enrichment.text.model", false],
   ["Models:Reasoning:ApiKey", "text", "reasoning", "secret", "live", null, null, null, null, "enrichment", "enrichment.text.apiKey", false],
   ["Models:Reasoning:TimeoutSeconds", "text", "reasoning", "integer", "live", 120, 1, 300, null, "enrichment", "enrichment.text.timeoutSeconds", false],
+  ["Models:Tasks:Preparation:Model", "text", "preparation", "text", "live", "", null, null, null, "enrichment", "tasks.preparation.model", false],
+  ["Models:Tasks:Preparation:Effort", "text", "preparation", "select", "live", "auto", null, null, ["auto","provider","low","medium","high","xhigh","max"], "enrichment", "tasks.preparation.effort", false],
+  ["Models:Tasks:Expansion:Model", "text", "expansion", "text", "live", "", null, null, null, "enrichment", "tasks.expansion.model", false],
+  ["Models:Tasks:Expansion:Effort", "text", "expansion", "select", "live", "auto", null, null, ["auto","provider","low","medium","high","xhigh","max"], "enrichment", "tasks.expansion.effort", false],
+  ["Models:Tasks:AutomaticReview:Model", "text", "automaticReview", "text", "live", "", null, null, null, "enrichment", "tasks.automaticReview.model", false],
+  ["Models:Tasks:AutomaticReview:Effort", "text", "automaticReview", "select", "live", "auto", null, null, ["auto","provider","low","medium","high","xhigh","max"], "enrichment", "tasks.automaticReview.effort", false],
+  ["Models:Tasks:ManualReview:Model", "text", "manualReview", "text", "live", "", null, null, null, "enrichment", "tasks.manualReview.model", false],
+  ["Models:Tasks:ManualReview:Effort", "text", "manualReview", "select", "live", "auto", null, null, ["auto","provider","low","medium","high","xhigh","max"], "enrichment", "tasks.manualReview.effort", false],
+  ["Models:Tasks:Photo:Model", "text", "photo", "text", "live", "", null, null, null, "enrichment", "tasks.photo.model", false],
+  ["Models:Tasks:Photo:Effort", "text", "photo", "select", "live", "auto", null, null, ["auto","provider","low","medium","high","xhigh","max"], "enrichment", "tasks.photo.effort", false],
   ["Models:Speech:Endpoint", "speech", "tts", "url", "live", "", null, null, null, "enrichment", "enrichment.tts.endpoint", false],
   ["Models:Speech:Model", "speech", "tts", "text", "live", "speech-2.8-hd", null, null, null, "enrichment", "enrichment.tts.model", false],
   ["Models:Speech:ApiKey", "speech", "tts", "secret", "live", null, null, null, null, "enrichment", "enrichment.tts.apiKey", false],
@@ -148,6 +158,11 @@ const sectionDefinitions = [
   ["audio-storage", "advanced", "Upload, playback and recovery limits"],
   ["review", "review", "Review assistant"],
   ["text", "reasoning", "Reasoning model connection"],
+  ["text", "preparation", "Field completion and pronunciation preparation"],
+  ["text", "expansion", "Vocabulary expansion"],
+  ["text", "automaticReview", "Automatic submission review"],
+  ["text", "manualReview", "Review advice"],
+  ["text", "photo", "Vocabulary photo recognition"],
   ["speech", "tts", "Speech service"],
   ["speech", "uk", "British English (UK)"],
   ["speech", "us", "American English (US)"],
@@ -372,6 +387,9 @@ export function modelOf(catalog: Catalog, at = revision) {
   })
   return {
     revision: at, configurationReady: false,
+    tasks: Object.fromEntries(['preparation', 'expansion', 'automaticReview', 'manualReview', 'photo'].map(name => [
+      name, { model: value(`tasks.${name}.model`), effort: value(`tasks.${name}.effort`) }
+    ])),
     reviewAssistant: { ...reasoning, autoReviewEnabled: value('reviewAssistant.autoReviewEnabled') },
     enrichment: {
       fieldsEnabled: configured(reasoning), audioEnabled: configured(reasoning) && configured(speech),
