@@ -423,7 +423,7 @@ one horizontally scrolling strip that keeps the current category in view.
   search, filter and category. It also names the keys in the file that Lexarbor does
   not read, without their values.
 - The sixteen categories — 登录与身份, 请求限流, 网络与代理, 数据保护, 数据库, 音频存储,
-  审核助手, 视觉推理, 语音生成, 后台策略, 词汇学习, 学习服务连接, 投稿功能, 日志, 遥测
+  审核助手, 推理模型, 语音生成, 后台策略, 词汇学习, 学习服务连接, 投稿功能, 日志, 遥测
   and 服务与运行信息 — each have their own URL. Hosted login accepts each of these
   exact routes, and that of the API keys page beside them.
 
@@ -530,7 +530,7 @@ for retained files and recording metadata backups.
 
 ### Review and autonomous enrichment
 
-Four categories (审核助手, 视觉推理, 语音生成 and 后台策略) are pages of the settings
+Four categories (审核助手, 推理模型, 语音生成 and 后台策略) are pages of the settings
 surface that use `/admin/enrichment/settings` to save and share the configuration
 revision with S3, rate limits and the restart-only settings.
 
@@ -539,7 +539,7 @@ revision with S3, rate limits and the restart-only settings.
   reject submissions without human confirmation and may write incorrect shared
   vocabulary. The page says when the reasoning connection its advice relies on is
   missing.
-- **视觉推理** (Reasoning model) configures the shared model used for notebook photos, submission review, field enrichment,
+- **推理模型** (Reasoning model) configures the shared model used for notebook photos, submission review, field enrichment,
   pronunciation preparation and vocabulary expansion. Enable vocabulary expansion in its section to start processing. It defaults to off.
 - **语音生成** (Speech generation) contains the speech client, and separate UK and US voices and speeds. Its
   status lines name the reasoning connection and Audio storage as its dependencies,

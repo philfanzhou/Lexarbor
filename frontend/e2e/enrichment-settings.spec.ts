@@ -41,7 +41,7 @@ test('each category shows its own fields, their bounds and the model it shares',
   await expect(model(page)).toHaveCount(0)
   await expect(modelKey(page)).toHaveCount(0)
 
-  await category(page, '视觉推理').click()
+  await category(page, '推理模型').click()
   await expect(control(page, '推理请求超时')).toHaveAttribute('max', '300')
   await expect(model(page)).toHaveValue('')
   await expect(modelAddress(page)).toHaveValue('')
@@ -430,7 +430,7 @@ for (const outcome of ['success', '401', '403'] as const) {
     await expect.poll(() => Boolean(pending)).toBe(true)
     await category(page, '审核助手').click()
     await expect(switchOf(page, '启用 AI 自动审核投稿')).not.toBeChecked()
-    await category(page, '视觉推理').click()
+    await category(page, '推理模型').click()
     await json(pending!, outcome === 'success' ? modelOf(catalogFixture()) : {}, outcome === 'success' ? 200 : Number(outcome)).catch(() => undefined)
     await expect(model(page)).toHaveValue('')
     await expect(secretInputs(page)).toHaveCount(0)
@@ -495,8 +495,8 @@ test('a phone-sized category is keyboard-operable, and a credential reaches no s
   await model(page).focus()
   await page.keyboard.insertText('keyboard-reasoning')
   await expect(model(page)).toHaveValue('keyboard-reasoning')
-  for (const [title, label] of [['视觉推理', '推理 API Key'], ['语音生成', '语音 API Key']] as const) {
-    if (title !== '视觉推理') {
+  for (const [title, label] of [['推理模型', '推理 API Key'], ['语音生成', '语音 API Key']] as const) {
+    if (title !== '推理模型') {
       answerPrompt(page, true)
       await category(page, title).click()
     }

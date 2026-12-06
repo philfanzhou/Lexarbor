@@ -39,9 +39,9 @@ export const settingGroups: SettingGroupLabel[] = [
   { id: 'data-protection', path: '/settings/data-protection', area: 'access', label: '数据保护', icon: Lock, description: '保护管理员会话的根密钥，由部署管理。' },
   { id: 'database', path: '/settings/database', area: 'data', label: '数据库', icon: Coin, description: '连接的 PostgreSQL 数据库，以及启动时的初始化和慢查询记录。' },
   { id: 'audio-storage', path: '/settings/audio-storage', area: 'data', label: '音频存储', icon: Upload, description: '存放读音音频的 S3 存储桶、凭据和上传恢复参数。' },
-  { id: 'review', path: '/settings/review', area: 'ai', label: '审核助手', icon: ChatDotSquare, description: '自动审核投稿的开关；审核建议使用「视觉推理」的模型连接。' },
-  { id: 'text', path: '/settings/text', area: 'ai', label: '视觉推理', icon: Camera, description: '分别设置补全、扩展、审核和拍照识词的模型与思考档位。' },
-  { id: 'speech', path: '/settings/speech', area: 'ai', label: '语音生成', icon: Microphone, description: '语音服务，以及英式、美式各自的音色和风格。生成读音还需要「视觉推理」的模型连接和「音频存储」。' },
+  { id: 'review', path: '/settings/review', area: 'ai', label: '审核助手', icon: ChatDotSquare, description: '自动审核投稿的开关；审核建议使用「推理模型」的模型连接。' },
+  { id: 'text', path: '/settings/text', area: 'ai', label: '推理模型', icon: Camera, description: '分别设置补全、扩展、审核和拍照识词的模型与思考档位。' },
+  { id: 'speech', path: '/settings/speech', area: 'ai', label: '语音生成', icon: Microphone, description: '语音服务，以及英式、美式各自的音色和风格。生成读音还需要「推理模型」的模型连接和「音频存储」。' },
   { id: 'background', path: '/settings/background', area: 'ai', label: '后台策略', icon: Operation, description: '后台任务的发现、并发、失败额度和暂停退避。' },
   { id: 'learning', path: '/settings/learning', area: 'learning', label: '词汇学习', icon: Reading, description: '作答时限、间隔复习的节奏，以及易错词的判定。' },
   { id: 'learning-connection', path: '/settings/learning-connection', area: 'learning', label: '学习服务连接', icon: Link, description: '学习功能访问本站词汇目录、提交释义时使用的地址和密钥。' },
@@ -135,7 +135,7 @@ export const settingLabels: Record<string, FieldLabel> = {
   'Audio:RecoveryRecheckSeconds': { label: '恢复复查间隔', unit: '秒', description: '已完成的操作在多长时间内仍会被复查。' },
 
   // Review assistant
-  'MeaningSubmissions:Ai:AutoReviewEnabled': { label: '启用 AI 自动审核投稿', description: '默认关闭。审核建议使用「视觉推理」里的模型连接。' },
+  'MeaningSubmissions:Ai:AutoReviewEnabled': { label: '启用 AI 自动审核投稿', description: '默认关闭。审核建议使用「推理模型」里的模型连接。' },
 
   // The reasoning model
   'Models:Reasoning:Endpoint': { label: '推理服务地址', description: '填写地址、模型和密钥后，审核建议、词条补全、词汇扩展和发音规划随之可用，无需另外开启。照片识别和审核建议可以使用不要求密钥的地址。' },
@@ -266,7 +266,7 @@ export const sectionNotes: Record<string, string> = {
   'audio-storage/connection': '保存后立即生效。存储地址、桶和前缀属于存储目的地：已有音频或正在进行的操作时，服务器会拒绝修改。',
   'audio-storage/credentials': '已有密钥不会显示原值，只显示是否已设置。',
   'audio-storage/advanced': '这些参数只在启动时读取。',
-  'review/review': '审核建议使用「视觉推理」的模型连接；这里的开关保存后立即生效。',
+  'review/review': '审核建议使用「推理模型」的模型连接；这里的开关保存后立即生效。',
   'text/reasoning': '下方五个功能共用服务地址、密钥和超时。保存后，新请求使用所选模型和档位。可用档位取决于服务商和模型。',
   'speech/uk': '留空则英式一侧等待，不影响美式。',
   'speech/us': '留空则美式一侧等待，不影响英式。',

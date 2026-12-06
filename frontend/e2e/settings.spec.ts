@@ -36,7 +36,7 @@ test('settings opens on the overview, and every category reads the catalog alone
   const nav = settingsNav(page)
   // The API keys live in the database, not in the catalog; their page still sits beside the categories.
   await expect(nav.getByRole('link')).toHaveText([
-    '概览', '全部配置', '登录与身份', '请求限流', '接入 API Key', '网络与代理', '数据保护', '数据库', '音频存储', '审核助手', '视觉推理',
+    '概览', '全部配置', '登录与身份', '请求限流', '接入 API Key', '网络与代理', '数据保护', '数据库', '音频存储', '审核助手', '推理模型',
     '语音生成', '后台策略', '词汇学习', '学习服务连接', '投稿功能', '日志', '遥测', '服务与运行信息'
   ])
   await expect(nav.getByRole('link', { name: '接入 API Key', exact: true })).toHaveAttribute('href', '#/settings/api-keys')
@@ -138,7 +138,7 @@ test('every configuration key is listed, searchable, filterable and paged', asyn
   await page.getByLabel('搜索配置项', { exact: true }).fill('Models:Reasoning')
   await expect(tableRows(page)).toHaveCount(4)
   await expect(table(page)).toContainText('Models:Reasoning:Endpoint')
-  await expect(table(page)).toContainText('视觉推理')
+  await expect(table(page)).toContainText('推理模型')
 
   await page.getByLabel('搜索配置项', { exact: true }).fill('Speech:Model')
   await expect(tableRows(page)).toHaveCount(1)
