@@ -77,17 +77,18 @@ const sections = computed(() => {
 // The review assistant shares the reasoning model's connection; each accent also needs the speech one.
 function reviewStatus(): string {
   if (value('MeaningSubmissions:Ai:AutoReviewEnabled') !== true) return '暂停：自动审核关闭，原人工审核和建议仍可用'
-  if (!value('Models:Reasoning:Endpoint') || !value('Models:Reasoning:Model')) {
+  const model = value('Models:Tasks:AutomaticReview:Model') || value('Models:Reasoning:Model')
+  if (!value('Models:Reasoning:Endpoint') || !model) {
     return '暂停：推理模型的服务地址或模型缺失；配置修复后自动恢复，无需人工处理'
   }
-  if (String(value('Models:Reasoning:Model')).length > 200) return '暂停：自动审核模型名称超过 200 字符'
+  if (String(model).length > 200) return '暂停：自动审核模型名称超过 200 字符'
   return '自动审核已启用；后台持续处理全部待审积压，失败后自动重试，无需人工处理'
 }
 const locales = { 'Models:Speech:Uk:Voice': 'uk', 'Models:Speech:Us:Voice': 'us' } as const
 function localeStatus(locale: 'uk' | 'us'): string {
   const side = locale === 'uk' ? 'Uk' : 'Us'
   if (page.catalog.value?.facts.find(item => item.id === 'enrichmentConfigurationReady')?.value !== 'ready') return '等待：持久配置版本未就绪'
-  if (!value('Models:Reasoning:Endpoint') || !value('Models:Reasoning:Model') || !page.field('Models:Reasoning:ApiKey')?.hasValue) {
+  if (!value('Models:Reasoning:Endpoint') || !(value('Models:Tasks:Preparation:Model') || value('Models:Reasoning:Model')) || !page.field('Models:Reasoning:ApiKey')?.hasValue) {
     return '等待：推理模型的地址、模型或密钥缺失'
   }
   if (!value('Models:Speech:Endpoint') || !value('Models:Speech:Model') || !page.field('Models:Speech:ApiKey')?.hasValue

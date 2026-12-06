@@ -5,6 +5,7 @@ namespace Lexarbor.Host.Integration;
 public sealed class ReviewAssistantOptions
 {
     public string? Endpoint { get; init; }
+    public string Effort { get; init; } = "auto";
     public string? Model { get; init; }
     public string? ApiKey { get; init; }
     public int TimeoutSeconds { get; init; } = EnrichmentClientSettings.DefaultTimeoutSeconds;

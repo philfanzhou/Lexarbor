@@ -36,8 +36,8 @@ public sealed class VisionPhotoRecognizer(IHttpClientFactory clients, Enrichment
 
     public async Task<IReadOnlyList<VocabPhotoEntry>> RecognizeAsync(VocabPhoto photo, CancellationToken cancellationToken = default)
     {
-        var model = runtime.Current.Enrichment.Text;
-        if (model.Endpoint.Length == 0 || model.Model.Length == 0)
+        var model = runtime.Current.Enrichment.Photo;
+        if (!model.HasModel)
             throw new VocabPhotoUnavailableException("The vision model is not configured.");
 
         using var budget = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
@@ -48,26 +48,28 @@ public sealed class VisionPhotoRecognizer(IHttpClientFactory clients, Enrichment
         {
             var mime = photo.Content[0] == 0x89 ? "image/png" : "image/jpeg";
             var image = $"data:{mime};base64,{Convert.ToBase64String(photo.Content)}";
-            using var request = new HttpRequestMessage(HttpMethod.Post, model.Endpoint.TrimEnd('/') + "/chat/completions")
+            var payload = new Dictionary<string, object>
             {
-                Content = JsonContent.Create(new
+                ["model"] = model.Model,
+                ["response_format"] = new { type = "json_object" },
+                ["messages"] = new object[]
                 {
-                    model = model.Model,
-                    response_format = new { type = "json_object" },
-                    messages = new object[]
+                    new { role = "system", content = Instructions },
+                    new
                     {
-                        new { role = "system", content = Instructions },
-                        new
+                        role = "user",
+                        content = new object[]
                         {
-                            role = "user",
-                            content = new object[]
-                            {
-                                new { type = "text", text = "Extract vocabulary from this photographed page." },
-                                new { type = "image_url", image_url = new { url = image } }
-                            }
+                            new { type = "text", text = "Extract vocabulary from this photographed page." },
+                            new { type = "image_url", image_url = new { url = image } }
                         }
                     }
-                })
+                }
+            };
+            if (model.Effort is not ("auto" or "provider")) payload["reasoning_effort"] = model.Effort;
+            using var request = new HttpRequestMessage(HttpMethod.Post, model.Endpoint.TrimEnd('/') + "/chat/completions")
+            {
+                Content = JsonContent.Create(payload)
             };
             if (!string.IsNullOrWhiteSpace(model.ApiKey))
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", model.ApiKey);

@@ -19,7 +19,7 @@ public sealed class EnrichmentTargetExecutor(IEnrichmentTaskRepository tasks, IE
     // depends on text and its own accent, never the other accent or review AI.
     public static string ConfigurationVersion(EnrichmentTargetKey key, EnrichmentConfigurationSnapshot snapshot)
     {
-        if (key.Step == EnrichmentStep.Expand) return (snapshot.TextVersion ?? "configuration.missing") + ".expand-v1";
+        if (key.Step == EnrichmentStep.Expand) return (snapshot.ExpansionVersion ?? "configuration.missing") + ".expand-v1";
         var audio = (snapshot.TextVersion ?? "configuration.missing") + "." +
             ((key.Locale == AudioLocale.EnGb ? snapshot.UkTtsVersion : snapshot.UsTtsVersion) ?? "configuration.missing");
         return key.Step == EnrichmentStep.Audio ? audio

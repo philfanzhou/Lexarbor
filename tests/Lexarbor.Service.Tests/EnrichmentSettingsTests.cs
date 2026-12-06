@@ -45,6 +45,50 @@ public sealed partial class EnrichmentSettingsTests : IDisposable
     private static string Revision(JsonNode body) => body["revision"]!.GetValue<string>();
     private static EnrichmentConfigurationSnapshot Snapshot(VocabularyWebApplicationFactory factory) => factory.Services.GetRequiredService<EnrichmentRuntimeConfiguration>().Current;
 
+    [Fact]
+    public async Task TaskModelSettingsPublishIndependentlyAndSurviveRestart()
+    {
+        var store = new PersistentConfigurationFileStore(_root);
+        var config = new ConfigurationBuilder().SetBasePath(_root)
+            .AddJsonFile("data/appsettings.json", optional: true)
+            .AddCommandLine(["--Models:Reasoning:Model=shared"]).Build();
+        using var lifetime = config as IDisposable;
+        var runtime = new EnrichmentRuntimeConfiguration(config, store);
+        var coordinator = new PersistentConfigurationCoordinator(config, store);
+        var changes = new Dictionary<string, JsonNode?>();
+        var input = JsonSerializer.SerializeToElement(new { tasks = new {
+            preparation = new { effort = "medium" }, expansion = new { model = "expand", effort = "low" },
+            automaticReview = new { model = "automatic" }, manualReview = new { effort = "high" },
+            photo = new { model = "vision", effort = "provider" } } });
+        Assert.True(EnrichmentSettingsEndpoints.ReadChanges(input, "", changes, []));
+        Assert.False(EnrichmentSettingsEndpoints.ReadChanges(JsonSerializer.SerializeToElement(
+            new { tasks = new { preparation = new { effort = "invalid" } } }), "", new(), []));
+        var revision = (await coordinator.ReadAsync(Ct)).Revision;
+        var result = await coordinator.SaveAsync(revision, changes, runtime.PrepareAsync, Ct);
+        Assert.Equal(ConfigurationSaveStatus.Success, result.Status);
+        void Verify(EnrichmentConfigurationSnapshot snapshot)
+        {
+            Assert.Equal(("shared", "medium"), (snapshot.Enrichment.Text.Model, snapshot.Enrichment.Text.Effort));
+            Assert.Equal(("expand", "low"), (snapshot.Enrichment.Expansion.Model, snapshot.Enrichment.Expansion.Effort));
+            Assert.Equal(("automatic", "auto"), (snapshot.ReviewAssistant.Model, snapshot.ReviewAssistant.Effort));
+            Assert.Equal(("shared", "high"), (snapshot.Enrichment.ManualReview.Model, snapshot.Enrichment.ManualReview.Effort));
+            Assert.Equal(("vision", "provider"), (snapshot.Enrichment.Photo.Model, snapshot.Enrichment.Photo.Effort));
+            Assert.NotNull(snapshot.ExpansionVersion);
+            Assert.NotEqual(snapshot.TextVersion, snapshot.ExpansionVersion);
+        }
+        Verify(runtime.Current);
+        config.Reload();
+        Verify(new EnrichmentRuntimeConfiguration(config, store).Current);
+        var before = runtime.Current;
+        revision = (await coordinator.ReadAsync(Ct)).Revision;
+        result = await coordinator.SaveAsync(revision, new Dictionary<string, JsonNode?> { ["Models:Tasks:Expansion:Model"] = "" }, runtime.PrepareAsync, Ct);
+        Assert.Equal(ConfigurationSaveStatus.Success, result.Status);
+        Assert.Equal("shared", runtime.Current.Enrichment.Expansion.Model);
+        Assert.Equal(before.TextVersion, runtime.Current.TextVersion);
+        Assert.Equal(before.ReviewVersion, runtime.Current.ReviewVersion);
+        Assert.NotEqual(before.ExpansionVersion, runtime.Current.ExpansionVersion);
+    }
+
     [Theory]
     [InlineData(null, null, 120, 120)]
     [InlineData("30", null, 30, 120)]

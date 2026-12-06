@@ -372,7 +372,7 @@ internal static class ConfigurationCatalog
                 EnrichmentFieldKind.Boolean => ConfigurationValueKind.Boolean,
                 EnrichmentFieldKind.Integer => ConfigurationValueKind.Integer,
                 EnrichmentFieldKind.Speed or EnrichmentFieldKind.Decimal => ConfigurationValueKind.Number,
-                EnrichmentFieldKind.Emotion => ConfigurationValueKind.Select,
+                EnrichmentFieldKind.TaskEffort or EnrichmentFieldKind.Emotion => ConfigurationValueKind.Select,
                 EnrichmentFieldKind.String when field.Name.EndsWith("endpoint", StringComparison.Ordinal) => ConfigurationValueKind.Url,
                 _ => field.Secret ? ConfigurationValueKind.Secret : ConfigurationValueKind.Text
             };
@@ -382,14 +382,19 @@ internal static class ConfigurationCatalog
                 Group = group,
                 Section = section,
                 // A field added without a friendly name still shows, under its module name.
-                Name = Model.Names.GetValueOrDefault(field.Name, field.Name),
+                Name = field.Kind switch
+                {
+                    EnrichmentFieldKind.TaskModel => "Model override",
+                    EnrichmentFieldKind.TaskEffort => "Reasoning effort",
+                    _ => Model.Names.GetValueOrDefault(field.Name, field.Name)
+                },
                 Kind = kind,
                 Apply = ConfigurationApply.Live,
                 Default = DefaultText(field.Default),
                 // Only a number has bounds; the module's other kinds carry a placeholder zero.
                 Minimum = bounded ? field.Minimum : null,
                 Maximum = bounded ? field.Maximum : null,
-                Options = field.Kind == EnrichmentFieldKind.Emotion ? ["", "calm", "happy", "sad", "angry", "fearful", "disgusted", "surprised"] : null,
+                Options = field.Kind == EnrichmentFieldKind.TaskEffort ? EnrichmentConfigurationFields.Efforts : field.Kind == EnrichmentFieldKind.Emotion ? ["", "calm", "happy", "sad", "angry", "fearful", "disgusted", "surprised"] : null,
                 Nullable = field.Kind == EnrichmentFieldKind.Speed,
                 Module = "enrichment",
                 Wire = field.Name,
@@ -410,6 +415,7 @@ internal static class ConfigurationCatalog
     // A module field is named by its dotted name, which keeps the sections' former titles.
     private static (string Group, string Section) Location(string name)
     {
+        if (name.StartsWith("tasks.", StringComparison.Ordinal)) return ("text", name.Split('.')[1]);
         if (name.StartsWith("enrichment.text.", StringComparison.Ordinal)) return ("text", "reasoning");
         if (name.StartsWith("enrichment.tts.uk.", StringComparison.Ordinal)) return ("speech", "uk");
         if (name.StartsWith("enrichment.tts.us.", StringComparison.Ordinal)) return ("speech", "us");
@@ -502,6 +508,11 @@ internal static class ConfigurationCatalog
         new("audio-storage", "advanced", "Upload, playback and recovery limits"),
         new("review", "review", "Review assistant"),
         new("text", "reasoning", "Reasoning model connection"),
+        new("text", "preparation", "Field completion and pronunciation preparation"),
+        new("text", "expansion", "Vocabulary expansion"),
+        new("text", "automaticReview", "Automatic submission review"),
+        new("text", "manualReview", "Review advice"),
+        new("text", "photo", "Vocabulary photo recognition"),
         new("speech", "tts", "Speech service"),
         new("speech", "uk", "British English (UK)"),
         new("speech", "us", "American English (US)"),

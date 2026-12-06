@@ -6,12 +6,14 @@ using Lexarbor.Host.Integration;
 
 namespace Lexarbor.Host.Configuration;
 
-internal enum EnrichmentFieldKind { String, Boolean, Integer, Speed, Decimal, Style, Emotion }
+internal enum EnrichmentFieldKind { String, Boolean, Integer, Speed, Decimal, Style, Emotion, TaskModel, TaskEffort }
 internal sealed record EnrichmentConfigurationField(string Name, string Key, EnrichmentFieldKind Kind,
     object? Default, decimal Minimum = 0, decimal Maximum = 0, bool Secret = false)
 {
     public bool Valid(JsonNode? value) => Kind switch
     {
+        EnrichmentFieldKind.TaskEffort => value is JsonValue effort && effort.TryGetValue<string>(out var mode) && EnrichmentConfigurationFields.Efforts.Contains(mode, StringComparer.Ordinal),
+        EnrichmentFieldKind.TaskModel => value is JsonValue model && model.TryGetValue<string>(out var name) && name.Length <= 200 && !name.Any(char.IsControl),
         EnrichmentFieldKind.Decimal => value is JsonValue number && number.TryGetValue<decimal>(out var d) && d >= Minimum && d <= Maximum,
         EnrichmentFieldKind.Style => value is JsonValue style && style.TryGetValue<string>(out var description) && description.Length <= 512 && !description.Any(c => char.IsControl(c) && c is not ('\r' or '\n' or '\t')),
         EnrichmentFieldKind.Emotion => value is JsonValue emotion && emotion.TryGetValue<string>(out var e) && e is "" or "happy" or "sad" or "angry" or "fearful" or "disgusted" or "surprised" or "calm",
@@ -24,6 +26,7 @@ internal sealed record EnrichmentConfigurationField(string Name, string Key, Enr
 
 internal static class EnrichmentConfigurationFields
 {
+    internal static readonly string[] Efforts = ["auto", "provider", "low", "medium", "high", "xhigh", "max"];
     public static readonly IReadOnlyList<EnrichmentConfigurationField> All = Build();
     public static EnrichmentConfigurationField? Find(string key) => All.FirstOrDefault(f => f.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
     private static List<EnrichmentConfigurationField> Build()
@@ -40,6 +43,12 @@ internal static class EnrichmentConfigurationFields
         }
         Add("reviewAssistant.autoReviewEnabled", OpenAiCompatibleReviewAssistant.Section + ":AutoReviewEnabled", EnrichmentFieldKind.Boolean, false);
         Client("enrichment.text", "Enrichment:Text");
+        foreach (var task in new[] { "Preparation", "Expansion", "AutomaticReview", "ManualReview", "Photo" })
+        {
+            var prefix = "tasks." + char.ToLowerInvariant(task[0]) + task[1..];
+            Add(prefix + ".model", $"Models:Tasks:{task}:Model", EnrichmentFieldKind.TaskModel, "");
+            Add(prefix + ".effort", $"Models:Tasks:{task}:Effort", EnrichmentFieldKind.TaskEffort, "auto");
+        }
         Add("enrichment.tts.endpoint", "Enrichment:Tts:Endpoint", EnrichmentFieldKind.String, "");
         Add("enrichment.tts.model", "Enrichment:Tts:Model", EnrichmentFieldKind.String, "speech-2.8-hd");
         Add("enrichment.tts.apiKey", "Enrichment:Tts:ApiKey", EnrichmentFieldKind.String, "", secret: true);
@@ -84,7 +93,7 @@ internal static class EnrichmentConfigurationFields
                 EnrichmentFieldKind.Integer when int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer) => JsonValue.Create(integer),
                 EnrichmentFieldKind.Speed when string.IsNullOrEmpty(text) => null,
                 EnrichmentFieldKind.Speed or EnrichmentFieldKind.Decimal when decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var speed) => JsonValue.Create(decimal.Parse(speed.ToString("G29", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)),
-                EnrichmentFieldKind.String or EnrichmentFieldKind.Style or EnrichmentFieldKind.Emotion => JsonValue.Create(field.Secret ? text : text.Trim()),
+                EnrichmentFieldKind.String or EnrichmentFieldKind.Style or EnrichmentFieldKind.Emotion or EnrichmentFieldKind.TaskModel or EnrichmentFieldKind.TaskEffort => JsonValue.Create(field.Secret ? text : text.Trim()),
                 _ => throw new InvalidOperationException("Invalid enrichment settings.")
             };
             if (!field.Valid(value)) throw new InvalidOperationException("Invalid enrichment settings.");
@@ -102,14 +111,16 @@ internal static class EnrichmentConfigurationFields
 }
 
 /// <summary>Immutable operation input. It is server-only and must never be serialized or logged.</summary>
-public sealed class EnrichmentClientSettings(string endpoint, string model, string apiKey, int timeoutSeconds)
+public sealed class EnrichmentClientSettings(string endpoint, string model, string apiKey, int timeoutSeconds, string effort = "auto")
 {
     internal const int DefaultTimeoutSeconds = 120;
     public string Endpoint { get; } = endpoint;
     public string Model { get; } = model;
     public string ApiKey { get; } = apiKey;
+    public string Effort { get; } = effort;
     public int TimeoutSeconds { get; } = timeoutSeconds;
-    public bool Configured => Endpoint.Length > 0 && Model.Length > 0 && !string.IsNullOrWhiteSpace(ApiKey);
+    public bool HasModel => Endpoint.Length > 0 && Model.Length > 0;
+    public bool Configured => HasModel && !string.IsNullOrWhiteSpace(ApiKey);
 }
 public sealed record EnrichmentVoiceSettings(string Voice, decimal? Speed, string Style = "", string Emotion = "", int Pitch = 0, decimal Volume = 1m);
 public sealed class EnrichmentSettings
@@ -118,7 +129,17 @@ public sealed class EnrichmentSettings
     {
         string S(string key) => fields["Enrichment:" + key]!.GetValue<string>();
         int I(string key) => fields["Enrichment:" + key]!.GetValue<int>();
-        Text = new(S("Text:Endpoint"), S("Text:Model"), S("Text:ApiKey"), I("Text:TimeoutSeconds"));
+        EnrichmentClientSettings ForTask(string task)
+        {
+            var model = fields[$"Models:Tasks:{task}:Model"]!.GetValue<string>();
+            return new(S("Text:Endpoint"), model.Length == 0 ? S("Text:Model") : model, S("Text:ApiKey"), I("Text:TimeoutSeconds"),
+                fields[$"Models:Tasks:{task}:Effort"]!.GetValue<string>());
+        }
+        Text = ForTask("Preparation");
+        Expansion = ForTask("Expansion");
+        AutomaticReview = ForTask("AutomaticReview");
+        ManualReview = ForTask("ManualReview");
+        Photo = ForTask("Photo");
         Tts = new(S("Tts:Endpoint"), S("Tts:Model"), S("Tts:ApiKey"), I("Tts:TimeoutSeconds"));
         Provider = SpeechProviderCapabilities.ProviderFor(Tts.Endpoint);
         Uk = new(S("Tts:Uk:Voice"), fields["Enrichment:Tts:Uk:Speed"]?.GetValue<decimal>(),
@@ -133,6 +154,10 @@ public sealed class EnrichmentSettings
     public bool FieldsEnabled => Text.Configured;
     public bool AudioEnabled => Text.Configured && Tts.Configured;
     public EnrichmentClientSettings Text { get; }
+    public EnrichmentClientSettings Expansion { get; }
+    public EnrichmentClientSettings AutomaticReview { get; }
+    public EnrichmentClientSettings ManualReview { get; }
+    public EnrichmentClientSettings Photo { get; }
     public EnrichmentClientSettings Tts { get; }
     public string Provider { get; }
     public EnrichmentVoiceSettings Uk { get; }
@@ -150,15 +175,16 @@ public sealed class EnrichmentSettings
 }
 public sealed class EnrichmentConfigurationSnapshot
 {
-    internal EnrichmentConfigurationSnapshot(Dictionary<string, JsonNode?> fields, string? text, string? uk, string? us, string? ttsService, string? reviewVersion = null)
+    internal EnrichmentConfigurationSnapshot(Dictionary<string, JsonNode?> fields, string? text, string? uk, string? us, string? ttsService, string? reviewVersion = null, string? expansionVersion = null)
     {
         Fields = fields;
         Enrichment = new(fields);
-        var model = Enrichment.Text;
+        var model = Enrichment.AutomaticReview;
         ReviewAssistant = new()
         {
             Endpoint = model.Endpoint,
             Model = model.Model,
+            Effort = model.Effort,
             ApiKey = model.ApiKey,
             TimeoutSeconds = model.TimeoutSeconds,
             AutoReviewEnabled = fields[OpenAiCompatibleReviewAssistant.Section + ":AutoReviewEnabled"]!.GetValue<bool>()
@@ -168,11 +194,17 @@ public sealed class EnrichmentConfigurationSnapshot
         UsTtsVersion = us;
         TtsServiceVersion = ttsService;
         ReviewVersion = reviewVersion;
+        ExpansionVersion = expansionVersion;
     }
     internal IReadOnlyDictionary<string, JsonNode?> Fields { get; }
     public ReviewAssistantOptions ReviewAssistant { get; }
     public EnrichmentSettings Enrichment { get; }
     public string? TextVersion { get; }
+    public string? ExpansionVersion { get; }
+    public bool CanExpand => ExpansionVersion != null && Enrichment.Expansion.Configured;
+    // The endpoint gate is shared by both background tasks. Either override can unblock it.
+    public string? TextServiceVersion => ExpansionVersion == TextVersion ? TextVersion : TextVersion + ":" + ExpansionVersion;
+    internal string? BatchVersion(string kind) => kind == "Expand" ? ExpansionVersion : TextVersion;
     public string? UkTtsVersion { get; }
     public string? UsTtsVersion { get; }
     public string? TtsServiceVersion { get; }
@@ -207,8 +239,8 @@ public sealed class EnrichmentRuntimeConfiguration
     internal async Task InitializeAsync(PersistentConfigurationCoordinator coordinator, CancellationToken cancellationToken = default)
     {
         var current = Current;
-        if ((current.ConfigurationReady && current.ReviewVersion is not null) ||
-            !current.Enrichment.FieldsEnabled && !current.ReviewAssistant.IsEnabled) return;
+        if ((current.ConfigurationReady && current.ExpansionVersion is not null && current.ReviewVersion is not null) ||
+            !current.Enrichment.FieldsEnabled && !current.Enrichment.Expansion.Configured && !current.ReviewAssistant.IsEnabled) return;
         var read = await coordinator.ReadAsync(cancellationToken);
         var fields = current.Fields.Where(f => read.Sources[f.Key].Editable)
             .ToDictionary(f => f.Key, f => f.Value?.DeepClone(), StringComparer.OrdinalIgnoreCase);
@@ -268,14 +300,21 @@ public sealed class EnrichmentRuntimeConfiguration
             metadata![name] = new JsonObject { ["Digest"] = digest, ["Version"] = version };
             return version;
         }
-        var text = Version("Text", fieldKey => fieldKey.StartsWith("Enrichment:Text:", StringComparison.Ordinal));
+        bool SharedText(string k) => k.StartsWith("Enrichment:Text:", StringComparison.Ordinal);
+        bool TaskOverride(string k, string task) => k.StartsWith($"Models:Tasks:{task}:", StringComparison.Ordinal)
+            && !JsonNode.DeepEquals(fields[k], JsonSerializer.SerializeToNode(EnrichmentConfigurationFields.Find(k)!.Default));
+        var shared = Version("Text", SharedText);
+        string? TaskVersion(string task) => fields.Keys.Any(k => TaskOverride(k, task))
+            ? Version(task, k => SharedText(k) || TaskOverride(k, task)) : shared;
+        var text = TaskVersion("Preparation");
+        var expansion = TaskVersion("Expansion");
         string? Tts(string locale) => Version(locale, fieldKey => fieldKey.StartsWith("Enrichment:Tts:", StringComparison.Ordinal)
             && (!fieldKey.StartsWith("Enrichment:Tts:Uk:", StringComparison.Ordinal) && !fieldKey.StartsWith("Enrichment:Tts:Us:", StringComparison.Ordinal)
                 || fieldKey.StartsWith("Enrichment:Tts:" + locale + ":", StringComparison.Ordinal)));
         var uk = Tts("Uk"); var us = Tts("Us");
         var ttsService = Version("TtsService", fieldKey => fieldKey.StartsWith("Enrichment:Tts:", StringComparison.Ordinal)
             && !fieldKey.StartsWith("Enrichment:Tts:Uk:", StringComparison.Ordinal) && !fieldKey.StartsWith("Enrichment:Tts:Us:", StringComparison.Ordinal));
-        var reviewVersion = Version("Review", fieldKey => fieldKey.StartsWith("Enrichment:Text:", StringComparison.Ordinal) || fieldKey.StartsWith(OpenAiCompatibleReviewAssistant.Section + ":", StringComparison.Ordinal));
-        return (new(fields, text, uk, us, ttsService, reviewVersion), persist ? metadata : null);
+        var reviewVersion = Version("Review", fieldKey => fieldKey.StartsWith("Enrichment:Text:", StringComparison.Ordinal) || fieldKey.StartsWith(OpenAiCompatibleReviewAssistant.Section + ":", StringComparison.Ordinal) || TaskOverride(fieldKey, "AutomaticReview"));
+        return (new(fields, text, uk, us, ttsService, reviewVersion, expansion), persist ? metadata : null);
     }
 }

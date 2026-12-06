@@ -112,8 +112,8 @@ internal static class EnrichmentAdminQueries
         var sql = (tasks ? "WITH " : DemandCte(perTarget: false) + ", ") + "source AS (" + source + """
             ), availability AS (
               SELECT s.*,
-                CASE WHEN Step IN ('Fields','Expand') THEN @fields WHEN Step='Audio' OR MeaningId IS NOT NULL THEN @audio ELSE @fields OR @audio END AS Enabled,
-                CASE WHEN Step='Expand' THEN @prepare AND EXISTS (SELECT 1 FROM vocabulary_book b WHERE b.id=@book AND b.status) WHEN Step='Audio' THEN CASE Locale WHEN 'en-GB' THEN @uk ELSE @us END ELSE @prepare END AS Configured,
+                CASE WHEN Step='Expand' THEN @expansion WHEN Step='Fields' THEN @fields WHEN Step='Audio' OR MeaningId IS NOT NULL THEN @audio ELSE @fields OR @audio END AS Enabled,
+                CASE WHEN Step='Expand' THEN @expansion AND EXISTS (SELECT 1 FROM vocabulary_book b WHERE b.id=@book AND b.status) WHEN Step='Audio' THEN CASE Locale WHEN 'en-GB' THEN @uk ELSE @us END ELSE @prepare END AS Configured,
                 CASE WHEN Step IN ('Fields','Expand') OR Step='Prepare' AND MeaningId IS NULL AND @fields THEN true ELSE @storage END AS StorageReady,
                 CASE WHEN Step='Audio' THEN ts.blocked ELSE txt.blocked END AS Blocked,
                 coalesce(txt.blocked,false) OR Step='Audio' AND coalesce(ts.blocked,false) AS RecoveryBlocked,
@@ -141,7 +141,7 @@ internal static class EnrichmentAdminQueries
               FailureBudget AS "FailureBudget",ErrorCode AS "ErrorCode",CreatedAtUnixMs AS "CreatedAtUnixMs",UpdatedAtUnixMs AS "UpdatedAtUnixMs",
               WaitReason AS "WaitReason",RecoveryId AS "RecoveryId",ForceSingle AS "ForceSingle",FieldsNotRequired AS "FieldsNotRequired",
               coalesce(AutomaticRecoveryAvailable,false) AND Applicable AND Missing AND Enabled AND Configured AND StorageReady
-                AND @prepare AND NOT RecoveryBlocked AS "AutomaticRecoveryAvailable",
+                AND (Step='Expand' OR @prepare) AND NOT RecoveryBlocked AS "AutomaticRecoveryAvailable",
               CASE WHEN NOT Applicable THEN 'Cancelled' WHEN NOT Missing THEN 'Succeeded' WHEN RoundState='Failed' THEN 'Failed'
                 WHEN WaitReason IS NOT NULL THEN 'Waiting' WHEN RoundState='Running' THEN 'Running' WHEN Step='Prepare' AND RoundState='Succeeded' THEN 'Succeeded' ELSE 'Pending' END AS "State",
               CASE WHEN WaitReason IN ('ServicePaused','Throttled') AND ServiceNext>coalesce(StoredNext,0) THEN ServiceNext ELSE StoredNext END AS "NextAttemptAtUnixMs"
@@ -149,7 +149,7 @@ internal static class EnrichmentAdminQueries
             """;
         object[] parameters = [new NpgsqlParameter("@book",c.ExpansionBookId ?? ""), new NpgsqlParameter("@budget",c.FailureBudget),new NpgsqlParameter("@fields",c.FieldsEnabled),
             new NpgsqlParameter("@audio",c.AudioEnabled),new NpgsqlParameter("@uk",c.CanTtsUk),new NpgsqlParameter("@us",c.CanTtsUs),
-            new NpgsqlParameter("@prepare",c.CanPrepare),new NpgsqlParameter("@storage",c.StorageEnabled),new NpgsqlParameter("@now",now),
+            new NpgsqlParameter("@expansion",c.CanExpand),new NpgsqlParameter("@prepare",c.CanPrepare),new NpgsqlParameter("@storage",c.StorageEnabled),new NpgsqlParameter("@now",now),
             new NpgsqlParameter("@textId",c.TextServiceId),new NpgsqlParameter("@textVersion",c.TextServiceVersion),
             new NpgsqlParameter("@ttsId",c.TtsServiceId),new NpgsqlParameter("@ttsVersion",c.TtsServiceVersion),
             new NpgsqlParameter("@recoveryErrors",EnrichmentRecoveryPolicy.Recoverable.ToArray()),

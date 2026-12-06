@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using Lexarbor.Domain.Models;
+using Lexarbor.Host.Configuration;
 using OpenTelemetry;
 using static Lexarbor.Host.Integration.SupplierJson;
 
@@ -31,13 +32,8 @@ public sealed class AutomaticReviewClient(IHttpClientFactory clients, TimeProvid
         var proposal = JsonSerializer.Serialize(new { word = submission.Word, partOfSpeech = submission.PartOfSpeech, meaning = submission.Meaning, example = submission.Example }, Json);
         using var request = new HttpRequestMessage(HttpMethod.Post, settings.Endpoint!.TrimEnd('/') + "/chat/completions");
         if (!string.IsNullOrWhiteSpace(settings.ApiKey)) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
-        request.Content = JsonContent.Create(new
-        {
-            model = settings.Model,
-            temperature = 0,
-            response_format = new { type = "json_object" },
-            messages = new[] { new { role = "system", content = Instructions }, new { role = "user", content = proposal } }
-        });
+        request.Content = new ByteArrayContent(EnrichmentTextRequest.Body(new(settings.Endpoint!, settings.Model!, settings.ApiKey ?? "", settings.TimeoutSeconds, settings.Effort), Instructions, proposal, 0, enrichment: false));
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
         using var budget = new CancellationTokenSource(TimeSpan.FromSeconds(settings.TimeoutSeconds), clock);
         using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token, budget.Token);
         try

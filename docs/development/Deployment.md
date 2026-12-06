@@ -2242,6 +2242,8 @@ one exhausted `fields.candidates_missing` retry. Existing successful catalog/aud
 work is retained. No bulk retry, direct database edit or audio regeneration is
 required.
 
+The admin reasoning settings support live per-task model and effort overrides for field and pronunciation preparation, vocabulary expansion, automatic submission review, manual review advice, and photo recognition. An empty task model inherits the shared model. All five use the shared endpoint, credentials and timeout. The default effort (`auto`) retains the following behavior. Select `provider` to omit the effort parameter or select an explicit effort supported by the chosen model. New requests use saved settings immediately.
+
 For the exact `MiniMax-M3.1-Flash` model on the official `api.minimax.io` or
 `api.minimax.cn` `/v1` endpoint, enrichment requests explicitly use
 `reasoning_effort=low` and a `max_completion_tokens` budget of 4096–8192 according

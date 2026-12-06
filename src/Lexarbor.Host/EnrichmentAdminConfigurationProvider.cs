@@ -19,7 +19,8 @@ public sealed class EnrichmentAdminConfigurationProvider(EnrichmentRuntimeConfig
             snapshot.CanPrepare, snapshot.HasTtsConfiguration("uk"), snapshot.HasTtsConfiguration("us"), snapshot.Enrichment.FailureBudget,
             Version(EnrichmentStep.Fields), Version(EnrichmentStep.Fields, meaning: "specific"),
             Version(EnrichmentStep.Audio), Version(EnrichmentStep.Audio, AudioLocale.EnUs),
-            EnrichmentServiceGate.Identity("text", snapshot), snapshot.TextVersion ?? "configuration.missing",
-            EnrichmentServiceGate.Identity("tts", snapshot), snapshot.TtsServiceVersion ?? "configuration.missing", destination?.BookId ?? submissions?.BookId, destination?.Managed ?? false);
+            EnrichmentServiceGate.Identity("text", snapshot), snapshot.TextServiceVersion ?? "configuration.missing",
+            EnrichmentServiceGate.Identity("tts", snapshot), snapshot.TtsServiceVersion ?? "configuration.missing", destination?.BookId ?? submissions?.BookId, destination?.Managed ?? false,
+            Version(EnrichmentStep.Expand), snapshot.CanExpand);
     }
 }

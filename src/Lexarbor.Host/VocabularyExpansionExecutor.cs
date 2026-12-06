@@ -31,7 +31,7 @@ public sealed class VocabularyExpansionExecutor(IEnrichmentTaskRepository tasks,
         }
         var destination = destinations == null ? null : await destinations.ReadAsync(submissions.BookId, token);
         var bookId = destinations == null ? submissions.BookId : destination?.BookId;
-        if (!snapshot.CanPrepare || string.IsNullOrWhiteSpace(bookId)
+        if (!snapshot.CanExpand || string.IsNullOrWhiteSpace(bookId)
             || await books.GetByIdAsync(bookId, token) is not { Status: true })
             return await Wait(EnrichmentWaitReason.ConfigurationMissing, Now + 30_000);
         var input = await expansions.ReadAsync(task.Target, token);
@@ -42,8 +42,8 @@ public sealed class VocabularyExpansionExecutor(IEnrichmentTaskRepository tasks,
             if (service.LeaseId == null) return await Wait(service.WaitReason ?? EnrichmentWaitReason.Throttled, service.NextAttemptAtUnixMs);
             await using var cleanup = gate.Observe(service);
             var callId = Guid.NewGuid().ToString();
-            var result = await client.GenerateAsync(input!, snapshot.Enrichment.Text, bookId, token, async ct =>
-                runtime.Current.TextVersion == snapshot.TextVersion
+            var result = await client.GenerateAsync(input!, snapshot.Enrichment.Expansion, bookId, token, async ct =>
+                runtime.Current.ExpansionVersion == snapshot.ExpansionVersion
                 && await tasks.BeginCallAsync(guard, callId, "text", null, Now, ct),
                 Math.Max(round.ConsumedFailures, round.RecoveryId == null ? 0 : 1));
             cleanup.Record(result.Outcome, result.ErrorCode, result.RequestMade, result.RetryAfter);
@@ -92,7 +92,7 @@ public sealed class VocabularyExpansionExecutor(IEnrichmentTaskRepository tasks,
             }
         }
         await publisher.PublishAsync(task, guard, plan,
-            () => runtime.Current.CanPrepare && runtime.Current.TextVersion == snapshot.TextVersion, token);
+            () => runtime.Current.CanExpand && runtime.Current.ExpansionVersion == snapshot.ExpansionVersion, token);
         return await tasks.GetAsync(task.Id, token);
 
         async Task<EnrichmentTask?> Wait(EnrichmentWaitReason reason, long next)

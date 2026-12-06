@@ -32,6 +32,20 @@ public sealed class EnrichmentTextRequestTests
     }
 
     [Theory]
+    [InlineData("medium", true, "medium")]
+    [InlineData("low", false, "low")]
+    [InlineData("provider", true, null)]
+    [InlineData("auto", true, "low")]
+    [InlineData("auto", false, null)]
+    public void SelectedEffortControlsTheWireRequest(string effort, bool enrichment, string? expected)
+    {
+        var settings = new EnrichmentClientSettings("https://api.minimax.cn/v1", "MiniMax-M3.1-Flash", "fixture", 120, effort);
+        var body = JsonNode.Parse(EnrichmentTextRequest.Body(settings, "fixture", "{}", 6144, enrichment))!;
+        Assert.Equal(expected, body["reasoning_effort"]?.GetValue<string>());
+        Assert.Equal(enrichment, body["max_completion_tokens"] != null);
+    }
+
+    [Theory]
     [InlineData("InvalidPlan", "text.phonetic_constraint_mismatch", EnrichmentCallResult.TransientFailure)]
     [InlineData("Uncertain", "text.pronunciation_uncertain", EnrichmentCallResult.TransientFailure)]
     [InlineData("InvalidPlan", "text.capability_unsupported", EnrichmentCallResult.TerminalFailure)]

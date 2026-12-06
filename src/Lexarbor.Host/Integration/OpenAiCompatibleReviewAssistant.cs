@@ -37,14 +37,14 @@ public sealed class OpenAiCompatibleReviewAssistant : IMeaningSubmissionReviewAs
         _runtime = runtime;
     }
 
-    public bool IsEnabled => _runtime.Current.ReviewAssistant.IsEnabled;
+    public bool IsEnabled => _runtime.Current.Enrichment.ManualReview.HasModel;
 
     public async Task<MeaningSubmissionReviewAdvice> ReviewAsync(
         MeaningSubmission submission,
         CancellationToken cancellationToken = default)
     {
-        var options = _runtime.Current.ReviewAssistant;
-        if (!options.IsEnabled) throw new AssistantUnavailableException();
+        var options = _runtime.Current.Enrichment.ManualReview;
+        if (!options.HasModel) throw new AssistantUnavailableException();
         var client = _clients.CreateClient(HttpClientName);
         client.Timeout = TimeSpan.FromSeconds(options.TimeoutSeconds);
         using var request = new HttpRequestMessage(HttpMethod.Post, options.Endpoint!.TrimEnd('/') + "/chat/completions");
@@ -60,17 +60,8 @@ public sealed class OpenAiCompatibleReviewAssistant : IMeaningSubmissionReviewAs
             meaning = submission.Meaning,
             example = submission.Example
         }, Json);
-        request.Content = JsonContent.Create(new
-        {
-            model = options.Model,
-            temperature = 0,
-            response_format = new { type = "json_object" },
-            messages = new object[]
-            {
-                new { role = "system", content = Instructions },
-                new { role = "user", content = proposal }
-            }
-        });
+        request.Content = new ByteArrayContent(EnrichmentTextRequest.Body(options, Instructions, proposal, 0, enrichment: false));
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
 
         try
         {
