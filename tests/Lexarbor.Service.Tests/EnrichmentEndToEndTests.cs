@@ -50,8 +50,11 @@ public sealed class EnrichmentEndToEndTests
             var host = new Host(root, database, network, store, expand: true);
             await using (host)
             {
-                // No enable switches: model configuration alone starts the shared worker.
                 await host.Configure(false, scanInterval: 30, discoveryBatchSize: 1);
+                await Eventually(async () => await host.Bindings() == 2);
+                var paused = await host.Data("/admin/enrichment/tasks?step=Expand");
+                Assert.Equal(0, paused["totalCount"]!.GetValue<int>());
+                await host.Settings(new { enrichment = new { expansionEnabled = true } });
                 await Eventually(async () => await host.Bindings() == 4);
                 using var verification = host.App.Services.CreateScope();
                 var catalog = verification.ServiceProvider.GetRequiredService<VocabularyDbContext>();

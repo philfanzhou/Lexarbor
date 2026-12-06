@@ -85,6 +85,25 @@ test('each category shows its own fields, their bounds and the model it shares',
   await expect(control(page, '语音模型')).toHaveCount(0)
 })
 
+test('vocabulary expansion is off by default and can be enabled from reasoning settings', async ({ page }) => {
+  const catalog = catalogFixture()
+  await mockSettings(page, () => catalog)
+  await page.route(enrichmentUrl, async route => {
+    if (route.request().method() === 'GET') return json(route, modelOf(catalog))
+    expect(route.request().postDataJSON()).toEqual({ enrichment: { expansionEnabled: true } })
+    stored(catalog, 'Enrichment:ExpansionEnabled', true)
+    return json(route, modelOf(catalog, nextRevision))
+  })
+  await page.goto('/#/settings/text')
+  const toggle = switchOf(page, '启用词汇扩展')
+  await expect(toggle).not.toBeChecked()
+  await toggle.check()
+  await save(page).click()
+  await expect(notice(page)).toContainText('已保存')
+  await page.reload()
+  await expect(toggle).toBeChecked()
+})
+
 test('changing expansion effort preserves preparation effort and the shared model', async ({ page }) => {
   const catalog = catalogFixture()
   stored(catalog, 'Models:Reasoning:Model', 'shared-model')

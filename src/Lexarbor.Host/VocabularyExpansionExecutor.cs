@@ -15,6 +15,7 @@ public sealed class VocabularyExpansionExecutor(IEnrichmentTaskRepository tasks,
     public async Task<EnrichmentTask?> ExecuteAsync(EnrichmentTask task, string owner, CancellationToken token)
     {
         var snapshot = runtime.Current;
+        if (!snapshot.Enrichment.ExpansionEnabled) return task;
         task = (await tasks.EnsureAsync(task.Target, EnrichmentTargetExecutor.ConfigurationVersion(task.Target, snapshot),
             Now, token, snapshot.Enrichment.FailureBudget))!;
         if (task == null) return null;
@@ -43,7 +44,7 @@ public sealed class VocabularyExpansionExecutor(IEnrichmentTaskRepository tasks,
             await using var cleanup = gate.Observe(service);
             var callId = Guid.NewGuid().ToString();
             var result = await client.GenerateAsync(input!, snapshot.Enrichment.Expansion, bookId, token, async ct =>
-                runtime.Current.ExpansionVersion == snapshot.ExpansionVersion
+                runtime.Current.CanExpand && runtime.Current.ExpansionVersion == snapshot.ExpansionVersion
                 && await tasks.BeginCallAsync(guard, callId, "text", null, Now, ct),
                 Math.Max(round.ConsumedFailures, round.RecoveryId == null ? 0 : 1));
             cleanup.Record(result.Outcome, result.ErrorCode, result.RequestMade, result.RetryAfter);

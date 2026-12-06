@@ -46,6 +46,35 @@ public sealed partial class EnrichmentSettingsTests : IDisposable
     private static EnrichmentConfigurationSnapshot Snapshot(VocabularyWebApplicationFactory factory) => factory.Services.GetRequiredService<EnrichmentRuntimeConfiguration>().Current;
 
     [Fact]
+    public async Task ExpansionDefaultsOffAndItsLiveSwitchSurvivesRestart()
+    {
+        var store = new PersistentConfigurationFileStore(_root);
+        var config = new ConfigurationBuilder().SetBasePath(_root).AddJsonFile("data/appsettings.json", optional: true)
+            .AddCommandLine(["--Models:Reasoning:Endpoint=https://example.test/v1", "--Models:Reasoning:Model=shared",
+                "--Models:Reasoning:ApiKey=" + Secret]).Build();
+        using var lifetime = config as IDisposable;
+        var coordinator = new PersistentConfigurationCoordinator(config, store);
+        var runtime = new EnrichmentRuntimeConfiguration(config, store);
+        await runtime.InitializeAsync(coordinator, Ct);
+        Assert.True(runtime.Current.CanPrepare);
+        Assert.False(runtime.Current.CanExpand);
+        var version = runtime.Current.ExpansionVersion;
+        foreach (var enabled in new[] { true, false })
+        {
+            var changes = new Dictionary<string, JsonNode?>();
+            var request = JsonSerializer.SerializeToElement(new { enrichment = new { expansionEnabled = enabled } });
+            Assert.True(EnrichmentSettingsEndpoints.ReadChanges(request, "", changes, []));
+            var result = await coordinator.SaveAsync((await coordinator.ReadAsync(Ct)).Revision, changes, runtime.PrepareAsync, Ct);
+            Assert.Equal(ConfigurationSaveStatus.Success, result.Status);
+            Assert.Equal(enabled, runtime.Current.CanExpand);
+            Assert.True(runtime.Current.CanPrepare);
+            Assert.Equal(version, runtime.Current.ExpansionVersion);
+            config.Reload();
+            Assert.Equal(enabled, new EnrichmentRuntimeConfiguration(config, store).Current.CanExpand);
+        }
+    }
+
+    [Fact]
     public async Task TaskModelSettingsPublishIndependentlyAndSurviveRestart()
     {
         var store = new PersistentConfigurationFileStore(_root);

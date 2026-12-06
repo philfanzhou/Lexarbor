@@ -90,6 +90,7 @@ const definitions: Definition[] = [
   ["Models:Reasoning:TimeoutSeconds", "text", "reasoning", "integer", "live", 120, 1, 300, null, "enrichment", "enrichment.text.timeoutSeconds", false],
   ["Models:Tasks:Preparation:Model", "text", "preparation", "text", "live", "", null, null, null, "enrichment", "tasks.preparation.model", false],
   ["Models:Tasks:Preparation:Effort", "text", "preparation", "select", "live", "auto", null, null, ["auto","provider","low","medium","high","xhigh","max"], "enrichment", "tasks.preparation.effort", false],
+  ["Enrichment:ExpansionEnabled", "text", "expansion", "boolean", "live", false, null, null, null, "enrichment", "enrichment.expansionEnabled", false],
   ["Models:Tasks:Expansion:Model", "text", "expansion", "text", "live", "", null, null, null, "enrichment", "tasks.expansion.model", false],
   ["Models:Tasks:Expansion:Effort", "text", "expansion", "select", "live", "auto", null, null, ["auto","provider","low","medium","high","xhigh","max"], "enrichment", "tasks.expansion.effort", false],
   ["Models:Tasks:AutomaticReview:Model", "text", "automaticReview", "text", "live", "", null, null, null, "enrichment", "tasks.automaticReview.model", false],

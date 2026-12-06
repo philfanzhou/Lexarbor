@@ -132,28 +132,29 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
     private async Task<int> ScheduleAsync(CancellationToken token, bool discover)
     {
         await ReapAsync();
-        var settings = runtime.Current.Enrichment;
-        if (!settings.FieldsEnabled && !settings.Expansion.Configured && !settings.AudioEnabled)
+        var snapshot = runtime.Current;
+        var settings = snapshot.Enrichment;
+        if (!settings.FieldsEnabled && !snapshot.CanExpand && !settings.AudioEnabled)
         { notifications.Drain(); notifications.DrainAudioTargets(); _queue.Clear(); _initialScanning = false; return 0; }
         await using var scope = scopes.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IEnrichmentSchedulerRepository>();
         var tasks = scope.ServiceProvider.GetRequiredService<IEnrichmentTaskRepository>();
-        if ((_destinationNextCheck <= Now || _destinationConfiguration != runtime.Current)
+        if ((_destinationNextCheck <= Now || _destinationConfiguration != snapshot)
             && scope.ServiceProvider.GetService<IEnrichmentDestinationRepository>() is { } destinations)
         {
             var configured = scope.ServiceProvider.GetService<MeaningSubmissionSettings>()?.BookId;
-            var destination = runtime.Current.CanExpand ? await destinations.EnsureAsync(configured, Now, token)
+            var destination = snapshot.CanExpand ? await destinations.EnsureAsync(configured, Now, token)
                 : await destinations.ReadAsync(configured, token);
-            _expansionReady = runtime.Current.CanExpand && destination.State == "Ready";
+            _expansionReady = snapshot.CanExpand && destination.State == "Ready";
             _destinationNextCheck = Now + 30_000;
-            _destinationConfiguration = runtime.Current;
+            _destinationConfiguration = snapshot;
             if (!_expansionReady) _queue.RemoveAll(i => i.Step == "Expand");
         }
         if (!settings.FieldsEnabled) _queue.RemoveAll(i => i.Step != "Expand");
         var recentWords = notifications.Drain();
         var audioTargets = notifications.DrainAudioTargets();
         var targets = discover || recentWords.Count > 0
-            ? await repository.DiscoverAsync(Math.Min(50, settings.DiscoveryBatchSize), recentWords, token) : [];
+            ? await repository.DiscoverAsync(Math.Min(50, settings.DiscoveryBatchSize), recentWords, token, includeExpansion: snapshot.CanExpand) : [];
         if (discover && await repository.DiscoveryProgressAsync(token) is { } progress)
             _initialScanning = !progress.InitialCompleted;
         var urgent = new List<EnrichmentDispatch>();
@@ -170,7 +171,7 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
         using var storage = await scope.ServiceProvider.GetRequiredService<IAudioUploadOperationFactory>().AcquireAsync(token);
         // Probes use the same bounded lanes and their own contexts. A slow
         // outage probe must not stop scheduling the other healthy service.
-        if (discover && (settings.FieldsEnabled || settings.Expansion.Configured || storage.Settings.Enabled) && _running.All(w => !w.Text))
+        if (discover && (settings.FieldsEnabled || snapshot.CanExpand || storage.Settings.Enabled) && _running.All(w => !w.Text))
             _running.Add(new(true, [], ProbeAsync("text", token)));
         if (discover && storage.Settings.Enabled && _running.All(w => w.Text))
             _running.Add(new(false, [], ProbeAsync("tts", token)));
@@ -180,7 +181,7 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
         // word while waiting for its budget. Running work remains reserved.
         var excluded = runningWords.Concat(_queue.Where(i => i.Lane != "Expansion").Select(i => i.WordId)).Distinct().ToArray();
         var limit = Math.Clamp(settings.DiscoveryBatchSize, 1, 1000);
-        var planned = await repository.PlanAsync(limit, Now, excluded, token, _expansionReady, settings.FieldsEnabled);
+        var planned = await repository.PlanAsync(limit, Now, excluded, token, snapshot.CanExpand && _expansionReady, settings.FieldsEnabled);
         var count = 0;
         foreach (var item in urgent.Concat(planned))
         {
@@ -200,9 +201,10 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
         var snapshot = runtime.Current;
         var settings = snapshot.Enrichment;
         if (_dispatchConfiguration != snapshot) { _dispatchConfiguration = snapshot; _textNextCheck = 0; }
-        if (!settings.FieldsEnabled && !settings.Expansion.Configured && !settings.AudioEnabled) { _queue.Clear(); return; }
+        if (!settings.FieldsEnabled && !snapshot.CanExpand && !settings.AudioEnabled) { _queue.Clear(); return; }
         await using var scope = scopes.CreateAsyncScope();
         var batching = scope.ServiceProvider.GetService<EnrichmentTextBatchExecutor>() != null;
+        if (!snapshot.CanExpand) _queue.RemoveAll(i => i.Step == "Expand");
         if (!batching)
             for (var i = 0; i < _queue.Count; i++) if (NeedsText(_queue[i])) _queue[i] = _queue[i] with { Lane = "Ready" };
         while (_running.Count(w => !w.Text) < settings.Concurrency)

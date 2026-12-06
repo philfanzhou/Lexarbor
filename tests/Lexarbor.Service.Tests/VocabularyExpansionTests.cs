@@ -37,6 +37,39 @@ public sealed partial class EnrichmentTargetExecutorTests
     }
 
     [Fact]
+    public async Task ExpansionSwitchPausesDiscoveryAndQueuedWorkUntilEnabled()
+    {
+        await using var f = await Fixture.Create();
+        await Supplement(f);
+        var task = await f.Ensure(ExpansionKey);
+        var handler = new ExpansionHandler([Candidate()]);
+        using var http = new HttpFactory(handler);
+        var executor = Expansion(f, f.Db, http);
+        await f.Publish(new() { ["Enrichment:ExpansionEnabled"] = "false" });
+        var scheduler = new EnrichmentSchedulerRepository(f.Db);
+        var keys = await scheduler.DiscoverAsync(20, ["word"], Ct, includeExpansion: f.Runtime.Current.CanExpand);
+        Assert.DoesNotContain(keys, k => k.Step == EnrichmentStep.Expand);
+        Assert.Contains(keys, k => k.Step == EnrichmentStep.Fields);
+        Assert.Contains(keys, k => k.Step == EnrichmentStep.Audio);
+        await executor.ExecuteAsync(task, "worker", Ct);
+        Assert.Equal(0, handler.Calls);
+        var admin = new EnrichmentAdminRepository(f.Db);
+        var config = await AdminConfig(f);
+        var summary = await admin.SummaryAsync(new(Step: "Expand"), config, f.Clock.Now, Ct);
+        var activity = Assert.Single(summary.Activities!, a => a.Step == "Expand");
+        Assert.Equal(0, activity.ActionRequired);
+        Assert.Equal(["enableExpansion"], activity.MissingRequirements);
+        Assert.Equal("Disabled", (await admin.DetailAsync(task.Id, 1, 1, config, f.Clock.Now, Ct))!.Task.WaitReason);
+        Assert.Equal(EnrichmentState.Pending, Round((await f.Tasks.GetAsync(task.Id, Ct))!).State);
+
+        await f.Publish(new() { ["Enrichment:ExpansionEnabled"] = "true" });
+        Assert.Contains(ExpansionKey, await scheduler.DiscoverAsync(20, ["word"], Ct, includeExpansion: f.Runtime.Current.CanExpand));
+        var completed = await executor.ExecuteAsync(task, "worker", Ct);
+        Assert.Equal(EnrichmentState.Succeeded, Round(completed!).State);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
     public async Task Expansion_PublishesToSupplement_ReusesWordsAndRelations_AndDiscoversNormalEnrichmentWithoutRecursion()
     {
         await using var f = await Fixture.Create(); await Supplement(f);
@@ -71,7 +104,7 @@ public sealed partial class EnrichmentTargetExecutorTests
         await Expansion(f, restart, http).ExecuteAsync(result, "restart", Ct);
         Assert.Equal(1, handler.Calls); Assert.Equal(3, await restart.VocabularyRelations.CountAsync(Ct));
         var admin = new EnrichmentAdminRepository(restart);
-        var config = new EnrichmentAdminConfiguration(true, true, true, true, true, true, 5, "text", "text", "uk", "us", "t", "t", "s", "s", "supplement");
+        var config = new EnrichmentAdminConfiguration(true, true, true, true, true, true, 5, "text", "text", "uk", "us", "t", "t", "s", "s", "supplement", ExpansionEnabled: true);
         var detail = await admin.DetailAsync(task.Id, 1, 10, config, f.Clock.Now, Ct);
         Assert.Null(detail!.Task.Locale); Assert.Equal("Succeeded", detail.Task.State);
     }

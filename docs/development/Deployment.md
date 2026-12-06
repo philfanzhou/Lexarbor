@@ -2021,10 +2021,7 @@ verify rollback, and retry successfully. Migration does not rewrite configuratio
 files or remote audio objects. Keep the same volume, root key and storage settings.
 
 **Behavior change:** complete `Models:Reasoning` configuration now automatically
-starts field completion and word expansion, even if old `FieldsEnabled` or
-`AudioEnabled` values are false. Speech additionally requires its own complete
-configuration, accent settings and storage. No extra enable switch or manual start
-is needed. The independent submission automatic-review policy is unchanged.
+starts field completion, even if old `FieldsEnabled` or `AudioEnabled` values are false. Word expansion also requires `Enrichment:ExpansionEnabled=true` (default false). Speech additionally requires its own complete configuration, accent settings and storage. The independent submission automatic-review policy is unchanged.
 
 Expansion uses an existing `MeaningSubmissions:BookId` supplement when present.
 If the configured book is absent or unset, the enabled worker automatically creates

@@ -71,8 +71,9 @@ public sealed class EnrichmentAdminRepository(VocabularyDbContext context) : IEn
         {
             var activity = activityCounts.SingleOrDefault(a => a.Step == step);
             var requirements = new List<string>();
-            if (!(step == "Expand" ? configuration.CanExpand : configuration.CanPrepare)) requirements.Add("text");
-            if (step == "Expand" && !supplementReady) requirements.Add("supplement");
+            if (step == "Expand" && !configuration.ExpansionEnabled) requirements.Add("enableExpansion");
+            else if (!(step == "Expand" ? configuration.CanExpand : configuration.CanPrepare)) requirements.Add("text");
+            if (step == "Expand" && configuration.ExpansionEnabled && !supplementReady) requirements.Add("supplement");
             if (step == "Audio")
             {
                 if (configuration.CanPrepare && filter.Locale != "en-US" && !configuration.CanTtsUk) requirements.Add("ukSpeech");

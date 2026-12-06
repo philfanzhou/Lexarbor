@@ -672,6 +672,7 @@ public sealed partial class EnrichmentTargetExecutorTests
             _settings = new()
             {
                 ["Enrichment:FieldsEnabled"] = fields.ToString(),
+                ["Enrichment:ExpansionEnabled"] = "true",
                 ["Enrichment:AudioEnabled"] = "true",
                 ["Enrichment:Text:Endpoint"] = "https://planner.example.test/v1",
                 ["Enrichment:Text:Model"] = "planner",

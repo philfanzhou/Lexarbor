@@ -43,6 +43,7 @@ internal static class EnrichmentConfigurationFields
             Add(name + ".timeoutSeconds", key + ":TimeoutSeconds", EnrichmentFieldKind.Integer, EnrichmentClientSettings.DefaultTimeoutSeconds, 1, 300);
         }
         Add("reviewAssistant.autoReviewEnabled", OpenAiCompatibleReviewAssistant.Section + ":AutoReviewEnabled", EnrichmentFieldKind.Boolean, false);
+        Add("enrichment.expansionEnabled", "Enrichment:ExpansionEnabled", EnrichmentFieldKind.Boolean, false);
         Client("enrichment.text", "Enrichment:Text");
         foreach (var task in new[] { "Preparation", "Expansion", "AutomaticReview", "ManualReview", "Photo" })
         {
@@ -138,6 +139,7 @@ public sealed class EnrichmentSettings
                 fields[$"Models:Tasks:{task}:Effort"]!.GetValue<string>());
         }
         Text = ForTask("Preparation");
+        ExpansionEnabled = fields["Enrichment:ExpansionEnabled"]!.GetValue<bool>();
         Expansion = ForTask("Expansion");
         AutomaticReview = ForTask("AutomaticReview");
         ManualReview = ForTask("ManualReview");
@@ -163,6 +165,7 @@ public sealed class EnrichmentSettings
         MaxServicePauseSeconds = I("MaxServicePauseSeconds"); ThrottleInitialSeconds = I("ThrottleInitialSeconds");
         ThrottleMaxSeconds = I("ThrottleMaxSeconds"); DiscoveryBatchSize = I("DiscoveryBatchSize"); ScanIntervalSeconds = I("ScanIntervalSeconds");
     }
+    public bool ExpansionEnabled { get; }
     public bool FieldsEnabled => Text.Configured;
     public bool AudioEnabled => Text.Configured && Tts.Configured;
     public EnrichmentClientSettings Text { get; }
@@ -214,10 +217,10 @@ public sealed class EnrichmentConfigurationSnapshot
     public EnrichmentSettings Enrichment { get; }
     public string? TextVersion { get; }
     public string? ExpansionVersion { get; }
-    public bool CanExpand => ExpansionVersion != null && Enrichment.Expansion.Configured;
+    public bool CanExpand => Enrichment.ExpansionEnabled && ExpansionVersion != null && Enrichment.Expansion.Configured;
     // The endpoint gate is shared by both background tasks. Either override can unblock it.
     public string? TextServiceVersion => ExpansionVersion == TextVersion ? TextVersion : TextVersion + ":" + ExpansionVersion;
-    internal string? BatchVersion(string kind) => kind == "Expand" ? ExpansionVersion : TextVersion;
+    internal string? BatchVersion(string kind) => kind == "Expand" ? (CanExpand ? ExpansionVersion : null) : TextVersion;
     public string? UkTtsVersion { get; }
     public string? UsTtsVersion { get; }
     public string? TtsServiceVersion { get; }
@@ -253,7 +256,7 @@ public sealed class EnrichmentRuntimeConfiguration
     {
         var current = Current;
         if ((current.ConfigurationReady && current.ExpansionVersion is not null && current.ReviewVersion is not null) ||
-            !current.Enrichment.FieldsEnabled && !current.Enrichment.Expansion.Configured && !current.ReviewAssistant.IsEnabled) return;
+            !current.Enrichment.FieldsEnabled && !(current.Enrichment.ExpansionEnabled && current.Enrichment.Expansion.Configured) && !current.ReviewAssistant.IsEnabled) return;
         var read = await coordinator.ReadAsync(cancellationToken);
         var fields = current.Fields.Where(f => read.Sources[f.Key].Editable)
             .ToDictionary(f => f.Key, f => f.Value?.DeepClone(), StringComparer.OrdinalIgnoreCase);

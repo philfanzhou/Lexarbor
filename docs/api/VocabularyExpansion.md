@@ -1,8 +1,8 @@
 # Automatic vocabulary expansion
 
-Configuring `Models:Reasoning:Endpoint`, `Model` and `ApiKey` automatically starts
-missing IPA/POS completion and LLM vocabulary expansion. There is no separate
-enable switch or start API. Expansion uses the existing enrichment worker,
+Vocabulary expansion is off by default, including on upgrades. Turn on **Enable vocabulary expansion** in the reasoning model settings, or set `Enrichment:ExpansionEnabled` to `true`, and configure the reasoning endpoint, model and API key. Turning it off pauses expansion and retains published relations and pending work. Enabling it resumes discovery and processing.
+
+Expansion uses the existing enrichment worker,
 persistent discovery, task leases, retry allowance and shared text service gate.
 Speech uses the same workflow when its model, accent settings and storage are ready.
 

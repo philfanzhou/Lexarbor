@@ -50,7 +50,7 @@ Summary adds `activities`: one item each for `Fields`, `Expand`, and `Audio`,
 with `step`, `total`, `completed`, `actionRequired`, `unqueued`, and
 `missingRequirements`. Counts represent targets, not unique words. `actionRequired`
 uses the same predicate as `attentionOnly`, including unqueued demands. Requirements
-are safe identifiers: `text`, `supplement`, `ukSpeech`, `usSpeech`, `storage`.
+include `enableExpansion` when vocabulary expansion is switched off. Other identifiers are `text`, `supplement`, `ukSpeech`, `usSpeech`, `storage`.
 They describe configuration readiness even before discovery; the supplement must
 exist and be enabled. Speech requirements are shown after text preparation is
 configured and respect the requested locale. Service rejection/recovery is
