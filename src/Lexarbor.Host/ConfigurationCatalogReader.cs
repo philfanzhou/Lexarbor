@@ -134,8 +134,8 @@ public sealed class ConfigurationCatalogReader(PersistentConfigurationCoordinato
                     _ => (JsonValue.Create(storage.KeyPrefix), null)
                 };
             default:
-                // Credential fields are reported as presence only, under the module's hasApiKey name.
-                var node = Get(model, field.Secret ? field.Wire![..^6] + "hasApiKey" : field.Wire!);
+                // Credential fields are reported as presence only, under the module's presence field.
+                var node = Get(model, field.Secret ? EnrichmentSettingsEndpoints.CredentialPresenceName(field.Wire!) : field.Wire!);
                 return field.Secret ? (null, node?.GetValue<bool>()) : (node?.DeepClone(), null);
         }
     }

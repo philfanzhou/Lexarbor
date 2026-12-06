@@ -14,6 +14,9 @@ public static class EnrichmentSettingsEndpoints
         group.MapPut("", SaveAsync);
         group.MapPost("/speech-preview", SpeechPreviewEndpoints.GenerateAsync);
     }
+    internal static string CredentialPresenceName(string wire) => wire == "enrichment.tts.additionalApiKeys"
+        ? "enrichment.tts.hasAdditionalApiKeys" : wire[..^6] + "hasApiKey";
+
     private static async Task<IResult> ReadAsync(HttpContext context, PersistentConfigurationCoordinator coordinator, EnrichmentRuntimeConfiguration runtime)
         => await ReadResponse(context, coordinator, runtime, context.RequestAborted);
     private static async Task<IResult> ReadResponse(HttpContext context, PersistentConfigurationCoordinator coordinator,
@@ -38,8 +41,7 @@ public static class EnrichmentSettingsEndpoints
                 ["editable"] = source.Editable,
                 ["reason"] = source.Editable ? null : "Overridden by deployment configuration."
             };
-            var name = field.Name == "enrichment.tts.additionalApiKeys" ? "enrichment.tts.hasAdditionalApiKeys"
-                : field.Secret ? field.Name[..^6] + "hasApiKey" : field.Name;
+            var name = field.Secret ? CredentialPresenceName(field.Name) : field.Name;
             Set(body, name.Split('.'), field.Secret
                 ? JsonValue.Create(!string.IsNullOrWhiteSpace(current.Fields[field.Key]!.GetValue<string>()))
                 : current.Fields[field.Key]?.DeepClone());
