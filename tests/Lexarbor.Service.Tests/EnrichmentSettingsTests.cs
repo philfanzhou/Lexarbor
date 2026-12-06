@@ -56,10 +56,17 @@ public sealed partial class EnrichmentSettingsTests : IDisposable
         var runtime = new EnrichmentRuntimeConfiguration(config, store);
         var coordinator = new PersistentConfigurationCoordinator(config, store);
         var changes = new Dictionary<string, JsonNode?>();
-        var input = JsonSerializer.SerializeToElement(new { tasks = new {
-            preparation = new { effort = "medium" }, expansion = new { model = "expand", effort = "low" },
-            automaticReview = new { model = "automatic" }, manualReview = new { effort = "high" },
-            photo = new { model = "vision", effort = "provider" } } });
+        var input = JsonSerializer.SerializeToElement(new
+        {
+            tasks = new
+            {
+                preparation = new { effort = "medium" },
+                expansion = new { model = "expand", effort = "low" },
+                automaticReview = new { model = "automatic" },
+                manualReview = new { effort = "high" },
+                photo = new { model = "vision", effort = "provider" }
+            }
+        });
         Assert.True(EnrichmentSettingsEndpoints.ReadChanges(input, "", changes, []));
         Assert.False(EnrichmentSettingsEndpoints.ReadChanges(JsonSerializer.SerializeToElement(
             new { tasks = new { preparation = new { effort = "invalid" } } }), "", new(), []));
