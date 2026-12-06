@@ -6,7 +6,7 @@ Open **系统设置** (`/#/settings`) to see and edit these keys. The overview c
 
 ## Models
 
-Open **系统设置 → 视觉推理** or **系统设置 → 语音生成** to edit the server's model connections. An administrator can also place nested JSON in `/app/data/appsettings.json`, or set container environment variables using `__` for each `:`. For example, `Models:Reasoning:Model` becomes `Models__Reasoning__Model`. Pass the variable to the container itself. A variable exported only in the host shell may not reach it. The settings page applies successful saves immediately. Restart after editing the file or changing deployment overrides. Environment and command-line overrides are read-only in the settings page.
+Open **系统设置 → 推理模型** or **系统设置 → 语音生成** to edit the server's model connections. An administrator can also place nested JSON in `/app/data/appsettings.json`, or set container environment variables using `__` for each `:`. For example, `Models:Reasoning:Model` becomes `Models__Reasoning__Model`. Pass the variable to the container itself. A variable exported only in the host shell may not reach it. The settings page applies successful saves immediately. Restart after editing the file or changing deployment overrides. Environment and command-line overrides are read-only in the settings page.
 
 | Section | Keys within that section | How Lexarbor uses it |
 |---|---|---|

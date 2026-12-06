@@ -1622,7 +1622,7 @@ shared settings ETag and Cookie/CSRF or administrator Bearer authentication. See
 [the API contract](../api/SystemSettings.md#review-assistant-and-enrichment) for
 exact fields, bounds, defaults and credential operations. System settings exposes
 the contract in four categories of the settings surface: the review assistant, the
-reasoning model (视觉推理), speech generation, and
+reasoning model (推理模型), speech generation, and
 background policies. See [the frontend guide](../frontend/README.md#review-and-autonomous-enrichment).
 Configure one vision-capable OpenAI-compatible reasoning model for photo import, review and text work, and one speech model for pronunciation. Photo import uses the reasoning model timeout. Both model timeouts default to 120 seconds. Existing explicit timeout values take precedence. See the [configuration key inventory and upgrade rules](Configuration.md).
 Environment/command-line overrides remain read-only. Keys remain only in
