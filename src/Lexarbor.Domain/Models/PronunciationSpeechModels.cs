@@ -10,4 +10,8 @@ public enum PronunciationSpeechOutcome
 public sealed record PronunciationSpeechResult(PronunciationSpeechOutcome Outcome,
     byte[]? Audio = null, string? ErrorCode = null, bool RequestMade = false, TimeSpan? RetryAfter = null);
 public sealed record PronunciationSpeechDispatch(EnrichmentInputVersion InputVersion,
-    string TextConfigurationVersion, string TtsConfigurationVersion);
+    string TextConfigurationVersion, string TtsConfigurationVersion)
+{
+    public IReadOnlyList<string> ServiceIds { get; init; } = [];
+    public string? SelectedServiceId { get; set; }
+}

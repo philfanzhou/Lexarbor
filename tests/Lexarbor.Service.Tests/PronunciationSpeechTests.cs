@@ -526,6 +526,25 @@ public sealed partial class PronunciationSpeechTests
         Assert.IsType<PronunciationSpeechClient>(host.Services.GetRequiredService<IPronunciationSpeechClient>());
     }
 
+    [Fact]
+    public async Task AdditionalSpeechSubscriptionUsesAdmittedCredentialAndPreservesExistingPlans()
+    {
+        using var f = new Fixture(native: true);
+        var plan = f.Plan();
+        var before = f.Runtime.Current;
+        await f.Publish(new() { ["Enrichment:Tts:AdditionalApiKeys"] = Secret + ", alternate, alternate" });
+        Assert.Equal(before.UkTtsVersion, f.Runtime.Current.UkTtsVersion);
+        Assert.Equal(before.TtsServiceVersion, f.Runtime.Current.TtsServiceVersion);
+        var result = await f.Client.GenerateAsync(plan, Ct, (dispatch, _) =>
+        {
+            Assert.Equal(2, dispatch.ServiceIds.Count);
+            dispatch.SelectedServiceId = dispatch.ServiceIds[1];
+            return Task.FromResult(true);
+        });
+        Assert.Equal(PronunciationSpeechOutcome.Ready, result.Outcome);
+        Assert.Equal(["alternate"], f.Handler.Keys);
+    }
+
     private sealed class Fixture : IDisposable
     {
         private readonly string _root = VocabularyWebApplicationFactory.CreateGateSafeDirectory("speech-" + Guid.NewGuid().ToString("N"));

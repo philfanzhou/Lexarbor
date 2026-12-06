@@ -34,9 +34,10 @@ public sealed class PronunciationSpeechClient(IHttpClientFactory clients, Enrich
         if (!snapshot.HasTtsConfiguration(locale)) return Failure(PronunciationSpeechOutcome.Waiting, "configuration_missing");
         if (plan.ConfigurationVersion != snapshot.TextVersion) return Failure(PronunciationSpeechOutcome.Superseded, "preparation_changed");
         var dispatch = new PronunciationSpeechDispatch(plan.InputVersion, plan.ConfigurationVersion,
-            (locale == "uk" ? snapshot.UkTtsVersion : snapshot.UsTtsVersion)!);
+            (locale == "uk" ? snapshot.UkTtsVersion : snapshot.UsTtsVersion)!)
+        { ServiceIds = snapshot.Enrichment.SpeechCredentials.Keys.ToArray() };
         return await GenerateCoreAsync(plan, snapshot.Enrichment, cancellationToken,
-            beforeDispatch == null ? null : ct => beforeDispatch(dispatch, ct));
+            beforeDispatch == null ? null : ct => beforeDispatch(dispatch, ct), dispatch);
     }
 
     // Preview supplies an immutable, request-local candidate. It never publishes configuration.
@@ -45,7 +46,7 @@ public sealed class PronunciationSpeechClient(IHttpClientFactory clients, Enrich
         => GenerateCoreAsync(SpeechPreviewSamples.Plan(locale, sample, settings.Provider), settings, cancellationToken);
 
     private async Task<PronunciationSpeechResult> GenerateCoreAsync(PreparedPronunciation plan, EnrichmentSettings enrichment,
-        CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? beforeDispatch = null)
+        CancellationToken cancellationToken, Func<CancellationToken, Task<bool>>? beforeDispatch = null, PronunciationSpeechDispatch? dispatch = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var settings = enrichment.Tts;
@@ -62,13 +63,16 @@ public sealed class PronunciationSpeechClient(IHttpClientFactory clients, Enrich
         if (body == null) return Failure(PronunciationSpeechOutcome.Rejected, "capability_unsupported");
         if (body.Length > 65536) return Failure(PronunciationSpeechOutcome.InvalidPlan, "request_too_large");
         using var message = new HttpRequestMessage(HttpMethod.Post, settings.Endpoint.TrimEnd('/') + (native ? "/t2a_v2" : "/audio/speech"));
-        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ApiKey);
         message.Content = new ByteArrayContent(body);
         message.Content.Headers.ContentType = new("application/json");
         var client = clients.CreateClient(HttpClientName);
         if (beforeDispatch != null && !await beforeDispatch(cancellationToken))
             return Failure(PronunciationSpeechOutcome.Superseded, "dispatch_rejected");
         cancellationToken.ThrowIfCancellationRequested();
+        var apiKey = settings.ApiKey;
+        if (dispatch?.SelectedServiceId is { } id && !enrichment.SpeechCredentials.TryGetValue(id, out apiKey))
+            return Failure(PronunciationSpeechOutcome.Superseded, "dispatch_rejected");
+        message.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(settings.TimeoutSeconds));
         try
@@ -101,7 +105,7 @@ public sealed class PronunciationSpeechClient(IHttpClientFactory clients, Enrich
             var bytes = await ReadBoundedAsync(response.Content, timeout.Token, native ? MaximumJsonBytes : MaximumAudioBytes);
             if (bytes == null) return Failure(PronunciationSpeechOutcome.InvalidAudio, "response_too_large", true);
             var result = native ? MiniMaxSpeechAdapter.Decode(bytes, retry) : OpenAiCompatibleSpeechAdapter.Decode(bytes, retry);
-            if (result.Audio is { } audio && audio.AsSpan().IndexOf(Encoding.UTF8.GetBytes(settings.ApiKey)) >= 0)
+            if (result.Audio is { } audio && audio.AsSpan().IndexOf(Encoding.UTF8.GetBytes(apiKey)) >= 0)
                 return Failure(PronunciationSpeechOutcome.InvalidAudio, "invalid_audio", true);
             return result;
         }

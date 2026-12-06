@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Lexarbor.Host.Integration;
@@ -52,6 +53,7 @@ internal static class EnrichmentConfigurationFields
         Add("enrichment.tts.endpoint", "Enrichment:Tts:Endpoint", EnrichmentFieldKind.String, "");
         Add("enrichment.tts.model", "Enrichment:Tts:Model", EnrichmentFieldKind.String, "speech-2.8-hd");
         Add("enrichment.tts.apiKey", "Enrichment:Tts:ApiKey", EnrichmentFieldKind.String, "", secret: true);
+        Add("enrichment.tts.additionalApiKeys", "Enrichment:Tts:AdditionalApiKeys", EnrichmentFieldKind.String, "", secret: true);
         Add("enrichment.tts.timeoutSeconds", "Enrichment:Tts:TimeoutSeconds", EnrichmentFieldKind.Integer, EnrichmentClientSettings.DefaultTimeoutSeconds, 1, 300);
         foreach (var locale in new[] { "Uk", "Us" })
         {
@@ -142,6 +144,16 @@ public sealed class EnrichmentSettings
         Photo = ForTask("Photo");
         Tts = new(S("Tts:Endpoint"), S("Tts:Model"), S("Tts:ApiKey"), I("Tts:TimeoutSeconds"));
         Provider = SpeechProviderCapabilities.ProviderFor(Tts.Endpoint);
+        var primaryId = EnrichmentServiceGate.Identity("enrichment.tts", Tts.Endpoint, Provider);
+        var credentials = new Dictionary<string, string> { [primaryId] = Tts.ApiKey };
+        foreach (var key in S("Tts:AdditionalApiKeys").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal))
+        {
+            if (key == Tts.ApiKey) continue;
+            var digest = HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(primaryId));
+            var id = "enrichment.tts." + Convert.ToHexStringLower(digest);
+            credentials.Add(id, key);
+        }
+        SpeechCredentials = credentials;
         Uk = new(S("Tts:Uk:Voice"), fields["Enrichment:Tts:Uk:Speed"]?.GetValue<decimal>(),
             S("Tts:Uk:Style"), S("Tts:Uk:Emotion"), I("Tts:Uk:Pitch"), fields["Enrichment:Tts:Uk:Volume"]!.GetValue<decimal>());
         Us = new(S("Tts:Us:Voice"), fields["Enrichment:Tts:Us:Speed"]?.GetValue<decimal>(),
@@ -158,6 +170,7 @@ public sealed class EnrichmentSettings
     public EnrichmentClientSettings AutomaticReview { get; }
     public EnrichmentClientSettings ManualReview { get; }
     public EnrichmentClientSettings Photo { get; }
+    internal IReadOnlyDictionary<string, string> SpeechCredentials { get; }
     public EnrichmentClientSettings Tts { get; }
     public string Provider { get; }
     public EnrichmentVoiceSettings Uk { get; }
@@ -287,7 +300,7 @@ public sealed class EnrichmentRuntimeConfiguration
         {
             if (key is null) return null;
             var selected = new SortedDictionary<string, JsonNode?>(StringComparer.Ordinal);
-            foreach (var field in fields.Where(f => include(f.Key) && !DefaultStyleField(f.Key, f.Value)))
+            foreach (var field in fields.Where(f => f.Key != "Enrichment:Tts:AdditionalApiKeys" && include(f.Key) && !DefaultStyleField(f.Key, f.Value)))
                 selected.Add(field.Key, field.Value);
             // Include the resolved protocol under its historical digest key, so an equivalent upgrade keeps its version.
             if (include("Enrichment:Tts:Provider"))

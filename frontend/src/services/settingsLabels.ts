@@ -146,6 +146,7 @@ export const settingLabels: Record<string, FieldLabel> = {
   'Models:Speech:Endpoint': { label: '语音服务地址', description: '服务地址需包含 API 版本，例如 https://api.minimax.io/v1；服务器根据地址识别语音协议。' },
   'Models:Speech:Model': { label: '语音模型' },
   'Models:Speech:ApiKey': { label: '语音 API Key' },
+  'Models:Speech:AdditionalApiKeys': { label: '额外语音订阅密钥', description: '填写同一语音服务的其他订阅密钥，多个密钥用英文逗号分隔。每个订阅独立限流。' },
   'Models:Speech:TimeoutSeconds': { label: '语音请求超时', unit: '秒' },
   'Models:Speech:Uk:Voice': { label: '英式音色', description: '填写提供方支持的音色 ID；留空则英式一侧等待，不影响美式。' },
   'Models:Speech:Uk:Style': { label: '英式风格描述', description: '只有支持指令的 OpenAI 模型会使用。', multiline: true },

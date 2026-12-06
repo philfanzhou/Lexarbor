@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Lexarbor.Host;
 using Lexarbor.Host.Authentication;
 using Lexarbor.Host.Configuration;
 using Lexarbor.Host.RateLimiting;
@@ -112,6 +113,26 @@ public sealed class ConfigurationCatalogTests : IDisposable
     {
         Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
         File.WriteAllText(FilePath, json);
+    }
+
+    [Fact]
+    public async Task Catalog_ReportsAdditionalSpeechCredentialsOnlyByPresenceAfterSave()
+    {
+        using var factory = Factory(Configured);
+        using var client = Admin(factory);
+        const string key = "Models:Speech:AdditionalApiKeys";
+        var before = await Read(client);
+        Assert.False(Field(before, key).GetProperty("hasValue").GetBoolean());
+        using var request = new HttpRequestMessage(HttpMethod.Put, EnrichmentSettingsEndpoints.Path)
+        {
+            Content = JsonContent.Create(new { enrichment = new { tts = new { additionalApiKeys = new { action = "replace", value = "synthetic-extra-speech-marker" } } } })
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", Revision(before));
+        using var saved = await client.SendAsync(request, Ct);
+        saved.EnsureSuccessStatusCode();
+        var after = await Read(client);
+        Assert.True(Field(after, key).GetProperty("hasValue").GetBoolean());
+        Assert.DoesNotContain("synthetic-extra-speech-marker", after.GetRawText());
     }
 
     [Fact]

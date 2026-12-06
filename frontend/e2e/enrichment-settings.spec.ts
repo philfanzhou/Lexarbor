@@ -106,6 +106,28 @@ test('changing expansion effort preserves preparation effort and the shared mode
   await expect(model(page)).toHaveValue('shared-model')
 })
 
+test('adding a speech subscription saves only the additional secret and masks it on reread', async ({ page }) => {
+  const catalog = catalogFixture()
+  stored(catalog, 'Models:Speech:ApiKey', 'synthetic-primary')
+  await mockSettings(page, () => catalog)
+  await page.route(enrichmentUrl, route => {
+    if (route.request().method() === 'GET') return json(route, modelOf(catalog))
+    const body = route.request().postDataJSON()
+    expect(body).toEqual({ enrichment: { tts: { additionalApiKeys: { action: 'replace', value: 'synthetic-extra' } } } })
+    applied(catalog, body)
+    return json(route, modelOf(catalog, nextRevision))
+  })
+  await page.goto('/#/settings/speech')
+  await typeKey(page, '额外语音订阅密钥', 'synthetic-extra')
+  await save(page).click()
+  await expect(notice(page)).toContainText('已保存')
+  for (const key of ['Models:Speech:ApiKey', 'Models:Speech:AdditionalApiKeys']) {
+    await expect(row(page, key)).toContainText('已设置（不显示原值）')
+  }
+  await expect(secretInputs(page)).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText('synthetic-extra')
+})
+
 test('the reasoning model and US-only speech save separately with the current revision', async ({ page }) => {
   const catalog = catalogFixture()
   await mockSettings(page, () => catalog)

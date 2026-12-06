@@ -83,10 +83,14 @@ public sealed class EnrichmentAdminRepository(VocabularyDbContext context) : IEn
                 activity?.ActionRequired ?? 0, activity?.Unqueued ?? 0, requirements));
         }
         var services = new List<EnrichmentAdminService>();
-        foreach (var (service, id, version) in new[] { ("text", configuration.TextServiceId, configuration.TextServiceVersion),
-            ("tts", configuration.TtsServiceId, configuration.TtsServiceVersion) })
+        foreach (var (service, ids, version) in new[] { ("text", new[] { configuration.TextServiceId }, configuration.TextServiceVersion),
+            ("tts", configuration.TtsServiceIds, configuration.TtsServiceVersion) })
         {
-            var s = await context.EnrichmentServices.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id && s.ConfigurationVersion == version, token);
+            var rows = await context.EnrichmentServices.AsNoTracking()
+                .Where(s => ids.Contains(s.Id) && s.ConfigurationVersion == version).ToListAsync(token);
+            // An unused subscription is ready immediately.
+            var s = rows.Count < ids.Length ? null : rows.OrderBy(s => s.Blocked).ThenBy(s => s.Paused)
+                .ThenBy(s => s.NextAttemptAtUnixMs).FirstOrDefault();
             services.Add(new(service, s?.Paused ?? false, s?.Blocked ?? false, s?.ConsecutiveFailures ?? 0,
                 s?.ThrottleSeconds ?? 0, s?.NextAttemptAtUnixMs is > 0 ? s.NextAttemptAtUnixMs : null));
         }
