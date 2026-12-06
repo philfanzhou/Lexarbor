@@ -64,7 +64,7 @@ test('新增历史与部分成功、未排队关闭、429请求和额度分开�
 })
 
 for (const [reason, text] of [
-  ['Disabled', '生成或字段补齐已关闭'], ['ConfigurationMissing', '等待模型、口音或补充词书配置就绪'],
+  ['Disabled', '此项自动处理已关闭'], ['ConfigurationMissing', '等待模型、口音或补充词书配置就绪'],
   ['PreparationPending', '等待前置发音准备完成'],
   ['StorageDisabled', '音频存储关闭'], ['ServicePaused', '服务暂停，等待恢复探测'],
   ['Retry', '等待下次自动尝试'], ['LeaseExpired', '执行租约已过期，等待恢复']
@@ -474,4 +474,15 @@ test('旧库接管显示扫描进度、自动目标词书和真实请求，停�
   await page.getByRole('button', { name: '刷新状态', exact: true }).click()
   await expect(page.getByLabel('扩词目标词书')).toContainText('已停用，扩词暂停')
   await expect(page.getByLabel('历史扫描进度')).toContainText('首次历史扫描已完成')
+})
+
+test('扩词关闭时显示恢复条件，即使旧任务还有重试时间', async ({ page }) => {
+  await setup(page, [task('paused', { step: 'Expand', locale: null, waitReason: 'Disabled' })])
+  const current = { ...summary(), destination: { state: 'Missing', managed: false } }
+  current.activities.find(a => a.step === 'Expand')!.missingRequirements = ['enableExpansion']
+  await page.route(/\/admin\/enrichment\/summary(?:\?.*)?$/, route => json(route, current))
+  await page.goto('/#/enrichment')
+  await expect(page.getByRole('cell', { name: '启用词汇扩展后继续' })).toBeVisible()
+  await expect(page.getByLabel('扩词目标词书')).toContainText('启用词汇扩展并配置文本模型后')
+  await expect(page.getByRole('link', { name: '启用词汇扩展' })).toHaveAttribute('href', /settings\/text$/)
 })

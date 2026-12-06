@@ -45,7 +45,16 @@ function taskExplanation(task: EnrichmentTask) {
   }
   return taskLabel(task)
 }
-function nextTime(task: EnrichmentTask) { if (task.automaticRecoveryAvailable) return '后台即将自动恢复'; if (task.current.automaticRecovery && task.state === 'Failed') return '自动恢复已停止，待复核'; return !task.missing || !task.applicable ? '无需处理' : task.state === 'Failed' ? '处理原因后可重试' : task.waitReason === 'PreparationPending' ? '前置发音准备完成后自动继续' : task.waitReason === 'ConfigurationMissing' || task.waitReason === 'StorageDisabled' ? '配置就绪后自动继续' : task.current.nextAttemptAtUnixMs ? time(task.current.nextAttemptAtUnixMs) : task.state === 'Running' ? '正在处理' : '后台自动安排' }
+function nextTime(task: EnrichmentTask) {
+  if (!task.missing || !task.applicable) return '无需处理'
+  if (task.step === 'Expand' && task.waitReason === 'Disabled') return '启用词汇扩展后继续'
+  if (task.automaticRecoveryAvailable) return '后台即将自动恢复'
+  if (task.state === 'Failed') return task.current.automaticRecovery ? '自动恢复已停止，待复核' : '处理原因后可重试'
+  if (task.waitReason === 'PreparationPending') return '前置发音准备完成后自动继续'
+  if (task.waitReason === 'ConfigurationMissing' || task.waitReason === 'StorageDisabled') return '配置就绪后自动继续'
+  if (task.current.nextAttemptAtUnixMs) return time(task.current.nextAttemptAtUnixMs)
+  return task.state === 'Running' ? '正在处理' : '后台自动安排'
+}
 function focusStep(step: string) { filters.step = filters.step === step ? '' : step; search() }
 function quick(value: string) { attentionOnly.value = value === 'attention'; filters.state = value === 'attention' ? '' : value; search() }
 function resetFilters() { Object.assign(filters, { search: '', wordId: '', meaningId: '', locale: '', state: '', step: '', sort: 'attention' }); attentionOnly.value = false; search() }
@@ -186,7 +195,7 @@ onBeforeUnmount(() => { stop(); document.removeEventListener('visibilitychange',
     <section v-if="summary" aria-label="当前需求与服务">
       <div class="section-heading"><h2>当前词汇范围</h2><span class="muted">按单词搜索、口音及精确定位统计，不随任务状态筛选变化</span></div>
       <p v-if="summary.discovery" class="muted" aria-label="历史扫描进度">{{ summary.discovery.initialCompleted ? '首次历史扫描已完成，后台持续检查新增和变更。' : !summary.discovery.wordsTotal && !summary.discovery.meaningsTotal ? '历史扫描尚未开始，文本配置就绪后自动进行。' : '首次接管历史数据，正在分批发现任务。' }} 已扫描单词 {{ summary.discovery.wordsScanned }} / {{ summary.discovery.wordsTotal }}，释义 {{ summary.discovery.meaningsScanned }} / {{ summary.discovery.meaningsTotal }}。扫描完成不代表 AI 已处理完毕。</p>
-      <p v-if="summary.destination" class="muted" aria-label="扩词目标词书">扩词目标词书：{{ summary.destination.state === 'Disabled' ? '已停用，扩词暂停；启用后自动继续。' : summary.destination.state === 'Missing' ? '尚未就绪，文本配置就绪后后台自动准备。' : summary.destination.managed ? '程序管理的补充词书已就绪。' : '指定词书已就绪。' }}<RouterLink to="/books">查看词书</RouterLink></p>
+      <p v-if="summary.destination" class="muted" aria-label="扩词目标词书">扩词目标词书：{{ summary.destination.state === 'Disabled' ? '已停用，扩词暂停。词书和扩词功能都启用后会继续。' : summary.destination.state === 'Missing' ? '尚未就绪。启用词汇扩展并配置文本模型后，后台会准备补充词书。' : summary.destination.managed ? '程序管理的补充词书已就绪。' : '指定词书已就绪。' }}<RouterLink to="/books">查看词书</RouterLink></p>
       <p v-if="summary.execution" class="muted" aria-label="语音请求统计">语音模型实际请求 {{ summary.execution.speechRequests }} 次，成功 {{ summary.execution.speechSucceeded }} 次；最近一次模型请求成功：{{ time(summary.execution.lastSucceededAtUnixMs) }}。已有音频直接沿用，无需重新生成。</p>
       <div class="activities">
         <article v-for="activity in summary.activities" :key="activity.step" class="activity" :class="{ chosen: filters.step === activity.step }" :aria-label="activityLabels[activity.step]">

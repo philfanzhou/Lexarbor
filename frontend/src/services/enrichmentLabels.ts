@@ -3,7 +3,7 @@ import type { EnrichmentTask } from './enrichmentApi'
 export const stateLabels: Record<string, string> = { Pending: '待处理', Running: '处理中', Waiting: '等待', Succeeded: '已完成', Failed: '失败', Cancelled: '已取消', Superseded: '已被新一轮替代' }
 export const stepLabels: Record<string, string> = { Prepare: '发音准备', Fields: '默认字段', Audio: '音频生成', Expand: '词形与派生词扩展' }
 const reasons: Record<string, string> = {
-  Disabled: '生成或字段补齐已关闭', ConfigurationMissing: '等待模型、口音或补充词书配置就绪', PreparationPending: '等待前置发音准备完成',
+  Disabled: '此项自动处理已关闭', ConfigurationMissing: '等待模型、口音或补充词书配置就绪', PreparationPending: '等待前置发音准备完成',
   StorageDisabled: '音频存储关闭',
   ServicePaused: '服务暂停，等待恢复探测', Throttled: '服务限流，等待后继续；不扣失败额度',
   Retry: '等待下次自动尝试', LeaseExpired: '执行租约已过期，等待恢复'
