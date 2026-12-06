@@ -30,6 +30,22 @@ public sealed partial class EnrichmentTargetExecutorTests
     }
 
     [Fact]
+    public async Task ExpansionOnly_RecoversAnExpiredExpansionBeforeApplyingTheLaneLimit()
+    {
+        await using var f = await Fixture.Create(shared: true);
+        var preparation = await f.Ensure(Key(EnrichmentStep.Prepare));
+        var expansion = await f.Ensure(ExpansionKey);
+        Assert.NotNull(await f.Tasks.ClaimAsync(preparation.Id, "old-worker", f.Clock.Now, f.Clock.Now + 1000, Ct));
+        f.Clock.Now += 100;
+        Assert.NotNull(await f.Tasks.ClaimAsync(expansion.Id, "old-worker", f.Clock.Now, f.Clock.Now + 1000, Ct));
+        f.Clock.Now += 2000;
+        var rows = await new EnrichmentSchedulerRepository(f.Db).PlanAsync(1, f.Clock.Now, [], Ct, preparationReady: false);
+        var selected = Assert.Single(rows);
+        Assert.Equal(expansion.Id, selected.Id);
+        Assert.Equal("Recovery", selected.Lane);
+    }
+
+    [Fact]
     public async Task Worker_QueuedExpansionYieldsToPreparationForTheSameWordOnRefill()
     {
         await using var f = await Fixture.Create(shared: true);

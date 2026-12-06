@@ -180,7 +180,7 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
         // word while waiting for its budget. Running work remains reserved.
         var excluded = runningWords.Concat(_queue.Where(i => i.Lane != "Expansion").Select(i => i.WordId)).Distinct().ToArray();
         var limit = Math.Clamp(settings.DiscoveryBatchSize, 1, 1000);
-        var planned = await repository.PlanAsync(limit, Now, excluded, token, _expansionReady);
+        var planned = await repository.PlanAsync(limit, Now, excluded, token, _expansionReady, settings.FieldsEnabled);
         var count = 0;
         foreach (var item in urgent.Concat(planned))
         {
