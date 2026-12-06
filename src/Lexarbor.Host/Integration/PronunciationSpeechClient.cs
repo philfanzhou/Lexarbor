@@ -34,7 +34,8 @@ public sealed class PronunciationSpeechClient(IHttpClientFactory clients, Enrich
         if (!snapshot.HasTtsConfiguration(locale)) return Failure(PronunciationSpeechOutcome.Waiting, "configuration_missing");
         if (plan.ConfigurationVersion != snapshot.TextVersion) return Failure(PronunciationSpeechOutcome.Superseded, "preparation_changed");
         var dispatch = new PronunciationSpeechDispatch(plan.InputVersion, plan.ConfigurationVersion,
-            (locale == "uk" ? snapshot.UkTtsVersion : snapshot.UsTtsVersion)!) { ServiceIds = snapshot.Enrichment.SpeechCredentials.Keys.ToArray() };
+            (locale == "uk" ? snapshot.UkTtsVersion : snapshot.UsTtsVersion)!)
+        { ServiceIds = snapshot.Enrichment.SpeechCredentials.Keys.ToArray() };
         return await GenerateCoreAsync(plan, snapshot.Enrichment, cancellationToken,
             beforeDispatch == null ? null : ct => beforeDispatch(dispatch, ct), dispatch);
     }
