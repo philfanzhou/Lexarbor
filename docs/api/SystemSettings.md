@@ -337,7 +337,7 @@ credential-bearing request. See [Audio API](Audio.md) and
 `GET /admin/enrichment/settings` and conditional `PUT` use the same administrator,
 Cookie/CSRF, Bearer precedence, shared strong ETag, no-store and atomic file rules
 above. Integration/submission tokens have no access. The response has `revision`,
-`configurationReady`, `reviewAssistant`, `enrichment`, and a `fields` dictionary.
+`configurationReady`, `reviewAssistant`, `enrichment`, `tasks`, and a `fields` dictionary.
 Dictionary keys use dotted names, such as `enrichment.text.model`; each entry has
 `source`, `editable` and a safe override `reason`. Credential fields return only
 `hasApiKey`, never `apiKey` or private version metadata. For example, a partial PUT:
@@ -363,6 +363,8 @@ Dictionary keys use dotted names, such as `enrichment.text.model`; each entry ha
   }
 }
 ```
+
+Each of `tasks.preparation`, `tasks.expansion`, `tasks.automaticReview`, `tasks.manualReview` and `tasks.photo` accepts a `model` string (up to 200 characters, empty to inherit) and an `effort` choice. All five share the reasoning endpoint, key and timeout. For example, PUT `{"tasks":{"preparation":{"effort":"medium"}}}` with the current revision to change field completion and pronunciation planning. Other tasks keep their settings. The initial `auto` policy selects `low` for completion and expansion on official MiniMax M3.1 Flash and otherwise omits the parameter. Select `provider` to omit it explicitly, or `low`, `medium`, `high`, `xhigh` or `max` to send that value. Explicit choices require support from the target model. Saved changes apply to subsequent requests and survive restart. Local format validation has no model setting.
 
 The two model connections are `enrichment.text` (vision-capable reasoning for photo import, review and enrichment) and `enrichment.tts` (speech generation). Both accept `endpoint`, `model`, credential `apiKey` and `timeoutSeconds` (1–300, default 120). The former `reviewAssistant` connection fields are API aliases for the shared reasoning connection. Older clients may send both names when their updates agree. Conflicting values return 400. The automatic-review switch remains separate and defaults to false. A configured text endpoint, model and API key automatically
 activate missing IPA/POS completion and [vocabulary expansion](VocabularyExpansion.md).

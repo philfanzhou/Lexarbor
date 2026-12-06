@@ -28,7 +28,7 @@ public sealed class AutomaticReviewBatchExecutor(IServiceScopeFactory scopes, En
         var entries = new List<Entry>();
         var failures = new Dictionary<string, string>(StringComparer.Ordinal);
         var response = new AiTextResult<AutomaticReviewResponse>("Ready", new Dictionary<string, AutomaticReviewResponse>());
-        var clientSettings = new EnrichmentClientSettings(options.Endpoint!, options.Model!, options.ApiKey ?? "", options.TimeoutSeconds);
+        var clientSettings = new EnrichmentClientSettings(options.Endpoint!, options.Model!, options.ApiKey ?? "", options.TimeoutSeconds, options.Effort);
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token);
         using var watchStop = new CancellationTokenSource();
         var watch = WatchAsync(snapshot, operation, watchStop.Token);

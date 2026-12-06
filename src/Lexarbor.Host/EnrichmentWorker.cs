@@ -1,6 +1,7 @@
 using Lexarbor.Domain.Models;
 using Lexarbor.Domain.Repositories;
 using Lexarbor.Host.Configuration;
+using Lexarbor.Host.Integration;
 using Lexarbor.Service;
 
 namespace Lexarbor.Host;
@@ -132,7 +133,7 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
     {
         await ReapAsync();
         var settings = runtime.Current.Enrichment;
-        if (!settings.FieldsEnabled && !settings.AudioEnabled)
+        if (!settings.FieldsEnabled && !settings.Expansion.Configured && !settings.AudioEnabled)
         { notifications.Drain(); notifications.DrainAudioTargets(); _queue.Clear(); _initialScanning = false; return 0; }
         await using var scope = scopes.CreateAsyncScope();
         var repository = scope.ServiceProvider.GetRequiredService<IEnrichmentSchedulerRepository>();
@@ -141,13 +142,14 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
             && scope.ServiceProvider.GetService<IEnrichmentDestinationRepository>() is { } destinations)
         {
             var configured = scope.ServiceProvider.GetService<MeaningSubmissionSettings>()?.BookId;
-            var destination = runtime.Current.CanPrepare ? await destinations.EnsureAsync(configured, Now, token)
+            var destination = runtime.Current.CanExpand ? await destinations.EnsureAsync(configured, Now, token)
                 : await destinations.ReadAsync(configured, token);
-            _expansionReady = runtime.Current.CanPrepare && destination.State == "Ready";
+            _expansionReady = runtime.Current.CanExpand && destination.State == "Ready";
             _destinationNextCheck = Now + 30_000;
             _destinationConfiguration = runtime.Current;
             if (!_expansionReady) _queue.RemoveAll(i => i.Step == "Expand");
         }
+        if (!settings.FieldsEnabled) _queue.RemoveAll(i => i.Step != "Expand");
         var recentWords = notifications.Drain();
         var audioTargets = notifications.DrainAudioTargets();
         var targets = discover || recentWords.Count > 0
@@ -168,7 +170,7 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
         using var storage = await scope.ServiceProvider.GetRequiredService<IAudioUploadOperationFactory>().AcquireAsync(token);
         // Probes use the same bounded lanes and their own contexts. A slow
         // outage probe must not stop scheduling the other healthy service.
-        if (discover && (settings.FieldsEnabled || storage.Settings.Enabled) && _running.All(w => !w.Text))
+        if (discover && (settings.FieldsEnabled || settings.Expansion.Configured || storage.Settings.Enabled) && _running.All(w => !w.Text))
             _running.Add(new(true, [], ProbeAsync("text", token)));
         if (discover && storage.Settings.Enabled && _running.All(w => w.Text))
             _running.Add(new(false, [], ProbeAsync("tts", token)));
@@ -178,10 +180,11 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
         // word while waiting for its budget. Running work remains reserved.
         var excluded = runningWords.Concat(_queue.Where(i => i.Lane != "Expansion").Select(i => i.WordId)).Distinct().ToArray();
         var limit = Math.Clamp(settings.DiscoveryBatchSize, 1, 1000);
-        var planned = await repository.PlanAsync(limit, Now, excluded, token, _expansionReady);
+        var planned = await repository.PlanAsync(limit, Now, excluded, token, _expansionReady, settings.FieldsEnabled);
         var count = 0;
         foreach (var item in urgent.Concat(planned))
         {
+            if (!settings.FieldsEnabled && item.Step != "Expand") continue;
             if (_queue.Count(i => i.Lane == item.Lane) >= limit) continue;
             if (!held.Add(item.WordId) && (item.Lane == "Expansion" || runningWords.Contains(item.WordId)
                 || _queue.RemoveAll(i => i.WordId == item.WordId && i.Lane == "Expansion") == 0)) continue;
@@ -197,7 +200,7 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
         var snapshot = runtime.Current;
         var settings = snapshot.Enrichment;
         if (_dispatchConfiguration != snapshot) { _dispatchConfiguration = snapshot; _textNextCheck = 0; }
-        if (!settings.FieldsEnabled && !settings.AudioEnabled) { _queue.Clear(); return; }
+        if (!settings.FieldsEnabled && !settings.Expansion.Configured && !settings.AudioEnabled) { _queue.Clear(); return; }
         await using var scope = scopes.CreateAsyncScope();
         var batching = scope.ServiceProvider.GetService<EnrichmentTextBatchExecutor>() != null;
         if (!batching)
@@ -232,7 +235,7 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
             var kind = first.Step == "Expand" ? "Expand" : "Prepare";
             var size = EnrichmentTextBatchExecutor.BatchSize(kind);
             var limit = await scope.ServiceProvider.GetRequiredService<IAiRequestBatchRepository>()
-                .LimitAsync(kind, snapshot.TextVersion ?? "configuration.missing", size.Initial, size.Maximum, token);
+                .LimitAsync(kind, snapshot.BatchVersion(kind) ?? "configuration.missing", size.Initial, size.Maximum, token);
             var items = _queue.Where(i => i.Lane == first.Lane).Take(limit).ToArray();
             foreach (var item in items) _queue.Remove(item);
             _running.Add(new(true, items, PrepareAsync(items, token)));
@@ -252,7 +255,7 @@ public sealed class EnrichmentWorker(IServiceScopeFactory scopes, EnrichmentRunt
         await using var scope = scopes.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<EnrichmentServiceGate>().ProbeAsync(service,
             scope.ServiceProvider.GetRequiredService<IPronunciationPreparationClient>(),
-            scope.ServiceProvider.GetRequiredService<IPronunciationSpeechClient>(), token);
+            scope.ServiceProvider.GetRequiredService<IPronunciationSpeechClient>(), token, scope.ServiceProvider.GetService<VocabularyExpansionClient>());
         return EnrichmentTextDispatchResult.Empty;
     }
 

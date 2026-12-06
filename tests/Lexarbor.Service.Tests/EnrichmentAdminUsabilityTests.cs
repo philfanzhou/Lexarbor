@@ -75,7 +75,7 @@ public sealed partial class EnrichmentTargetExecutorTests
     public async Task AdminActivities_ExplainMissingConfigurationEvenBeforeDiscoveryAndRespectAccent()
     {
         await using var f = await Fixture.Create();
-        var c = (await AdminConfig(f)) with { CanPrepare = false, StorageEnabled = false, ExpansionBookId = "missing" };
+        var c = (await AdminConfig(f)) with { CanPrepare = false, ExpansionConfigured = false, StorageEnabled = false, ExpansionBookId = "missing" };
         var admin = new EnrichmentAdminRepository(f.Db);
         var before = await Dump(f.Db);
         var summary = await admin.SummaryAsync(new(), c, 1000, Ct);
@@ -83,6 +83,10 @@ public sealed partial class EnrichmentTargetExecutorTests
         Assert.Contains("text", summary.Activities!.Single(a => a.Step == "Fields").MissingRequirements);
         Assert.Equal(new[] { "text", "supplement" }, summary.Activities!.Single(a => a.Step == "Expand").MissingRequirements);
         Assert.Contains("storage", summary.Activities!.Single(a => a.Step == "Audio").MissingRequirements);
+        c = c with { ExpansionConfigured = true };
+        summary = await admin.SummaryAsync(new(), c, 1000, Ct);
+        Assert.Contains("text", summary.Activities!.Single(a => a.Step == "Fields").MissingRequirements);
+        Assert.Equal(new[] { "supplement" }, summary.Activities!.Single(a => a.Step == "Expand").MissingRequirements);
         c = c with { CanPrepare = true, CanTtsUk = true, CanTtsUs = false, StorageEnabled = true, ExpansionBookId = "book" };
         summary = await admin.SummaryAsync(new(), c, 1000, Ct);
         Assert.Equal(new[] { "usSpeech" }, summary.Activities!.Single(a => a.Step == "Audio").MissingRequirements);

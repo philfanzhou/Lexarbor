@@ -5,6 +5,7 @@ import {
 } from './support/settingsCatalog'
 import type { Catalog } from './support/settingsCatalog'
 
+const liveCount = (catalog: Catalog) => catalog.fields.filter(field => field.apply === 'live').length
 const loginSwitch = (page: Page) => switchOf(page, '启用登录限流')
 const loginPermits = (page: Page) => control(page, '登录请求次数上限')
 
@@ -40,7 +41,7 @@ test('settings opens on the overview, and every category reads the catalog alone
   ])
   await expect(nav.getByRole('link', { name: '接入 API Key', exact: true })).toHaveAttribute('href', '#/settings/api-keys')
   await expect(nav.getByRole('link', { name: '概览', exact: true })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('link', { name: '立即生效：40 项' })).toBeVisible()
+  await expect(page.getByRole('link', { name: `立即生效：${liveCount(catalog)} 项` })).toBeVisible()
   await expect(page.getByRole('link', { name: '重启生效：61 项' })).toBeVisible()
   await expect(page.getByRole('link', { name: '只读：6 项' })).toBeVisible()
   await expect(page.getByRole('link', { name: '待重启：0 项' })).toBeVisible()
@@ -118,9 +119,9 @@ test('every configuration key is listed, searchable, filterable and paged', asyn
   entry(catalog, 'DataProtection:RootKeyFile').source = 'file'
   await mockSettings(page, () => catalog)
   await page.goto('/#/settings/all')
-  await expect(page.getByText('107 个配置项。点击任一项进入所属分组修改。')).toBeVisible()
+  await expect(page.getByText(`${catalog.fields.length} 个配置项。点击任一项进入所属分组修改。`)).toBeVisible()
   await expect(tableRows(page)).toHaveCount(20)
-  await expect(page.getByRole('button', { name: '立即生效：40 项' })).toHaveAttribute('aria-pressed', 'false')
+  await expect(page.getByRole('button', { name: `立即生效：${liveCount(catalog)} 项` })).toHaveAttribute('aria-pressed', 'false')
 
   await page.getByRole('button', { name: '待重启：1 项' }).click()
   await expect(page).toHaveURL(/#\/settings\/all\?filter=pending$/)
@@ -133,7 +134,7 @@ test('every configuration key is listed, searchable, filterable and paged', asyn
   await expect(table(page)).toContainText('环境变量')
 
   // A model connection is listed under the key of this release, in the reasoning model's category.
-  await page.getByRole('button', { name: '全部：107 项' }).click()
+  await page.getByRole('button', { name: `全部：${catalog.fields.length} 项` }).click()
   await page.getByLabel('搜索配置项', { exact: true }).fill('Models:Reasoning')
   await expect(tableRows(page)).toHaveCount(4)
   await expect(table(page)).toContainText('Models:Reasoning:Endpoint')
@@ -151,9 +152,10 @@ test('every configuration key is listed, searchable, filterable and paged', asyn
   await page.getByLabel('按分组筛选').selectOption('')
   await page.getByLabel('每页条数').selectOption('10')
   await expect(tableRows(page)).toHaveCount(10)
-  await expect(page.getByText('共 107 项 · 第 1 / 11 页')).toBeVisible()
+  const pages = Math.ceil(catalog.fields.length / 10)
+  await expect(page.getByText(`共 ${catalog.fields.length} 项 · 第 1 / ${pages} 页`)).toBeVisible()
   await page.getByRole('button', { name: '下一页' }).click()
-  await expect(page.getByText('第 2 / 11 页')).toBeVisible()
+  await expect(page.getByText(`第 2 / ${pages} 页`)).toBeVisible()
   await expect(table(page).getByRole('link', { name: '身份提供方地址', exact: true })).toHaveCount(0)
 })
 
@@ -172,7 +174,7 @@ test('the list follows its address, also while it is already open', async ({ pag
   await expect(tableRows(page)).toHaveCount(1)
   await expect(table(page)).toContainText('播放链接有效期')
   await page.goto('/#/settings/all')
-  await expect(page.getByRole('button', { name: '全部：107 项' })).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('button', { name: `全部：${catalog.fields.length} 项` })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByLabel('搜索配置项', { exact: true })).toHaveValue('')
   await expect(tableRows(page)).toHaveCount(20)
   // The page's own controls still write the address, each time they change the view.
@@ -559,7 +561,7 @@ test('logout clears pending settings and late results cannot restore the page', 
   await page.getByRole('button', { name: '退出登录' }).click()
   await expect(page).toHaveURL(/#\/login/)
   await json(pending!, catalogFixture()).catch(() => undefined)
-  await expect(page.getByRole('link', { name: '立即生效：40 项' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /^立即生效：/ })).toHaveCount(0)
   await expect(settingsNav(page)).toHaveCount(0)
 })
 

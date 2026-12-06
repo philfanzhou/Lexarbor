@@ -40,7 +40,7 @@ export const settingGroups: SettingGroupLabel[] = [
   { id: 'database', path: '/settings/database', area: 'data', label: '数据库', icon: Coin, description: '连接的 PostgreSQL 数据库，以及启动时的初始化和慢查询记录。' },
   { id: 'audio-storage', path: '/settings/audio-storage', area: 'data', label: '音频存储', icon: Upload, description: '存放读音音频的 S3 存储桶、凭据和上传恢复参数。' },
   { id: 'review', path: '/settings/review', area: 'ai', label: '审核助手', icon: ChatDotSquare, description: '自动审核投稿的开关；审核建议使用「视觉推理」的模型连接。' },
-  { id: 'text', path: '/settings/text', area: 'ai', label: '视觉推理', icon: Camera, description: '照片识别、审核建议、词条补全和发音规划共用的推理模型连接。' },
+  { id: 'text', path: '/settings/text', area: 'ai', label: '视觉推理', icon: Camera, description: '分别设置补全、扩展、审核和拍照识词的模型与思考档位。' },
   { id: 'speech', path: '/settings/speech', area: 'ai', label: '语音生成', icon: Microphone, description: '语音服务，以及英式、美式各自的音色和风格。生成读音还需要「视觉推理」的模型连接和「音频存储」。' },
   { id: 'background', path: '/settings/background', area: 'ai', label: '后台策略', icon: Operation, description: '后台任务的发现、并发、失败额度和暂停退避。' },
   { id: 'learning', path: '/settings/learning', area: 'learning', label: '词汇学习', icon: Reading, description: '作答时限、间隔复习的节奏，以及易错词的判定。' },
@@ -68,6 +68,16 @@ interface FieldLabel {
 }
 
 export const settingLabels: Record<string, FieldLabel> = {
+  'Models:Tasks:Preparation:Model': { label: '词条补全与发音规划模型', placeholder: '留空时使用默认推理模型' },
+  'Models:Tasks:Preparation:Effort': { label: '词条补全与发音规划思考档位' },
+  'Models:Tasks:Expansion:Model': { label: '词汇扩展模型', placeholder: '留空时使用默认推理模型' },
+  'Models:Tasks:Expansion:Effort': { label: '词汇扩展思考档位' },
+  'Models:Tasks:AutomaticReview:Model': { label: '投稿自动审核模型', placeholder: '留空时使用默认推理模型' },
+  'Models:Tasks:AutomaticReview:Effort': { label: '投稿自动审核思考档位' },
+  'Models:Tasks:ManualReview:Model': { label: '人工审核建议模型', placeholder: '留空时使用默认推理模型' },
+  'Models:Tasks:ManualReview:Effort': { label: '人工审核建议思考档位' },
+  'Models:Tasks:Photo:Model': { label: '拍照识词模型', placeholder: '留空时使用默认推理模型' },
+  'Models:Tasks:Photo:Effort': { label: '拍照识词思考档位' },
   // Sign-in and identity
   'IdentityService:Authority': { label: '身份提供方地址', description: '签发管理员令牌的身份提供方（例如 SignaCore）的根地址，不能带路径。', placeholder: 'https://signacore.example.com' },
   'IdentityService:Issuer': { label: '令牌签发者', description: '访问令牌的 iss 必须等于它，须与提供方 Discovery 文档里的 issuer 完全一致。' },
@@ -128,7 +138,7 @@ export const settingLabels: Record<string, FieldLabel> = {
 
   // The reasoning model
   'Models:Reasoning:Endpoint': { label: '推理服务地址', description: '填写地址、模型和密钥后，审核建议、词条补全、词汇扩展和发音规划随之可用，无需另外开启。照片识别和审核建议可以使用不要求密钥的地址。' },
-  'Models:Reasoning:Model': { label: '推理模型', description: '需要支持图片输入和 JSON 输出。' },
+  'Models:Reasoning:Model': { label: '默认推理模型', description: '各功能的模型留空时使用此值。拍照识词需要支持图片输入的模型。' },
   'Models:Reasoning:ApiKey': { label: '推理 API Key', description: '后台补齐和扩展必须提供密钥。' },
   'Models:Reasoning:TimeoutSeconds': { label: '推理请求超时', unit: '秒' },
 
@@ -220,7 +230,12 @@ export const sectionTitles: Record<string, string> = {
   'audio-storage/credentials': '凭据',
   'audio-storage/advanced': '上传、播放与恢复',
   'review/review': '自动审核',
-  'text/reasoning': '推理模型连接',
+  'text/reasoning': '共用连接与默认模型',
+  'text/preparation': '词条补全与发音规划',
+  'text/expansion': '词汇扩展',
+  'text/automaticReview': '投稿自动审核',
+  'text/manualReview': '人工审核建议',
+  'text/photo': '拍照识词',
   'speech/tts': '语音服务',
   'speech/uk': '英式发音（UK）',
   'speech/us': '美式发音（US）',
@@ -250,7 +265,7 @@ export const sectionNotes: Record<string, string> = {
   'audio-storage/credentials': '已有密钥不会显示原值，只显示是否已设置。',
   'audio-storage/advanced': '这些参数只在启动时读取。',
   'review/review': '审核建议使用「视觉推理」的模型连接；这里的开关保存后立即生效。',
-  'text/reasoning': '保存后立即生效。照片识别、审核建议、词条补全、词汇扩展和发音规划共用这一个连接。',
+  'text/reasoning': '下方五个功能共用服务地址、密钥和超时。保存后，新请求使用所选模型和档位。可用档位取决于服务商和模型。',
   'speech/uk': '留空则英式一侧等待，不影响美式。',
   'speech/us': '留空则美式一侧等待，不影响英式。',
   'learning/fsrs': '配置的步骤排在内置步骤之后，不能替换内置步骤。',
@@ -285,6 +300,13 @@ const optionLabels: Record<string, Record<string, string>> = {
 const emotionLabels: Record<string, string> = { '': '自动', calm: '平静', happy: '开心', sad: '悲伤', angry: '生气', fearful: '害怕', disgusted: '厌恶', surprised: '惊讶' }
 
 export function optionLabel(field: SettingField, option: string): string {
+  if (field.key.startsWith('Models:Tasks:') && field.key.endsWith(':Effort')) {
+    if (option === 'auto') return ['preparation', 'expansion'].includes(field.section)
+      ? '沿用原策略（官方 MiniMax 的 M3.1 Flash 使用 low，其余使用服务商默认）'
+      : '沿用原策略（服务商默认）'
+    if (option === 'provider') return '服务商默认（省略档位参数）'
+    return option
+  }
   return optionLabels[field.key]?.[option] ?? (field.kind === 'select' && option in emotionLabels ? emotionLabels[option] : option)
 }
 

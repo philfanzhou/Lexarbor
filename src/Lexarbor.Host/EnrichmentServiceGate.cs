@@ -4,6 +4,7 @@ using Lexarbor.Domain.Models;
 using Lexarbor.Domain.Repositories;
 using Lexarbor.Domain.Services;
 using Lexarbor.Host.Configuration;
+using Lexarbor.Host.Integration;
 using Lexarbor.Service;
 
 namespace Lexarbor.Host;
@@ -54,7 +55,7 @@ public sealed class EnrichmentServiceGate(IEnrichmentSchedulerRepository reposit
         ? Identity("enrichment.text", snapshot.Enrichment.Text.Endpoint, "OpenAICompatible")
         : Identity("enrichment.tts", snapshot.Enrichment.Tts.Endpoint, snapshot.Enrichment.Provider);
     private static string Version(string service, EnrichmentConfigurationSnapshot snapshot) =>
-        (service == "text" ? snapshot.TextVersion : snapshot.TtsServiceVersion) ?? "configuration.missing";
+        (service == "text" ? snapshot.TextServiceVersion : snapshot.TtsServiceVersion) ?? "configuration.missing";
     private long Now => clock.GetUtcNow().ToUnixTimeMilliseconds();
     public Task<EnrichmentServiceAvailability> AvailabilityAsync(string service, CancellationToken token)
     {
@@ -83,10 +84,11 @@ public sealed class EnrichmentServiceGate(IEnrichmentSchedulerRepository reposit
     // Independent recovery work, even when all catalog targets are exhausted.
     // Synthetic content is discarded and never authorizes fields or publication.
     public async Task ProbeAsync(string service, IPronunciationPreparationClient preparation,
-        IPronunciationSpeechClient speech, CancellationToken token)
+        IPronunciationSpeechClient speech, CancellationToken token, VocabularyExpansionClient? expansion = null)
     {
         var snapshot = runtime.Current;
-        if (!snapshot.CanPrepare || service == "tts" && !snapshot.Enrichment.AudioEnabled) return;
+        if (service == "tts" ? !snapshot.CanPrepare || !snapshot.Enrichment.AudioEnabled
+            : !snapshot.CanPrepare && (!snapshot.CanExpand || expansion == null)) return;
         var status = await repository.ServiceAsync(Identity(service, snapshot), token);
         if (status?.Paused != true || status.Blocked || status.NextAttemptAtUnixMs > Now || status.LeaseExpiresAtUnixMs > Now) return;
         var locale = snapshot.HasTtsConfiguration("uk") ? AudioLocale.EnGb : AudioLocale.EnUs;
@@ -99,7 +101,14 @@ public sealed class EnrichmentServiceGate(IEnrichmentSchedulerRepository reposit
         await using var cleanup = Observe();
         async Task<bool> Enter(CancellationToken ct)
         { admission = await EnterAsync(service, true, ct); cleanup.Admission = admission; return admission.LeaseId != null; }
-        if (service == "text")
+        if (service == "text" && !snapshot.CanPrepare && expansion != null)
+        {
+            var result = await expansion.GenerateAsync(new(word.WordId, "probe", "example", "noun", "例子", null, version),
+                snapshot.Enrichment.Expansion, "probe", token, Enter);
+            cleanup.Record(result.Outcome, result.ErrorCode, result.RequestMade, result.RetryAfter);
+            if (admission?.LeaseId != null) await cleanup.FinishAsync();
+        }
+        else if (service == "text")
         {
             var result = await preparation.PrepareAsync(new(word, null, locale, version, []), token, (_, ct) => Enter(ct));
             cleanup.Record(result.Outcome.ToString(), result.ErrorCode, result.RequestMade, result.RetryAfter);

@@ -71,7 +71,7 @@ public sealed class EnrichmentAdminRepository(VocabularyDbContext context) : IEn
         {
             var activity = activityCounts.SingleOrDefault(a => a.Step == step);
             var requirements = new List<string>();
-            if (!configuration.CanPrepare) requirements.Add("text");
+            if (!(step == "Expand" ? configuration.CanExpand : configuration.CanPrepare)) requirements.Add("text");
             if (step == "Expand" && !supplementReady) requirements.Add("supplement");
             if (step == "Audio")
             {

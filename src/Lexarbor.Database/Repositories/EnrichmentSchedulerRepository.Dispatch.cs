@@ -13,7 +13,7 @@ public sealed partial class EnrichmentSchedulerRepository
     // "Recent" words are the newest rows by insertion_order, the explicit,
     // indexed successor of SQLite's implicit rowid order.
     public async Task<IReadOnlyList<EnrichmentDispatch>> PlanAsync(int limit, long now,
-        IReadOnlyList<string> excludedWords, CancellationToken token, bool expansionReady = true)
+        IReadOnlyList<string> excludedWords, CancellationToken token, bool expansionReady = true, bool preparationReady = true)
     {
         if (limit is < 1 or > 1000 || excludedWords.Count > 4096) throw new ArgumentOutOfRangeException(nameof(limit));
         const string sql = """
@@ -46,7 +46,8 @@ public sealed partial class EnrichmentSchedulerRepository
                     AND meaning_id=t.meaning_id AND locale=t.locale AND step='Prepare' AND NOT deleted)
                 END END
               LEFT JOIN enrichment_round p ON p.target_id=pt.id AND p.number=pt.current_round
-              WHERE (@expansionReady OR t.step!='Expand') AND NOT t.deleted AND r.consumed_failures<r.failure_budget
+              WHERE (@expansionReady OR t.step!='Expand') AND (@preparationReady OR t.step='Expand')
+                AND NOT t.deleted AND r.consumed_failures<r.failure_budget
                 AND (r.state IN ('Pending','Waiting') OR r.state='Running' AND r.lease_expires_at_unix_ms<=@now)
                 AND (r.next_attempt_at_unix_ms IS NULL OR r.next_attempt_at_unix_ms<=@now)
                 AND NOT (t.word_id = ANY(@excluded))
@@ -62,7 +63,8 @@ public sealed partial class EnrichmentSchedulerRepository
               FROM ranked WHERE Position<=@limit
             """;
         var rows = await context.Database.SqlQueryRaw<DispatchRow>(sql, new NpgsqlParameter("@limit", limit),
-            new NpgsqlParameter("@now", now), new NpgsqlParameter("@expansionReady", expansionReady), new NpgsqlParameter("@excluded", excludedWords.ToArray())).ToArrayAsync(token);
+            new NpgsqlParameter("@now", now), new NpgsqlParameter("@expansionReady", expansionReady),
+            new NpgsqlParameter("@preparationReady", preparationReady), new NpgsqlParameter("@excluded", excludedWords.ToArray())).ToArrayAsync(token);
         var result = new List<EnrichmentDispatch>();
         foreach (var lane in new[] { "Recovery", "Ready", "Text", "Expansion" })
         {

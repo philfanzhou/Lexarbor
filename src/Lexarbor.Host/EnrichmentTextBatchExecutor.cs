@@ -42,7 +42,7 @@ public sealed class EnrichmentTextBatchExecutor(IEnrichmentTaskRepository tasks,
             var original = await tasks.GetAsync(id, token);
             if (original == null || !words.Add(original.Target.WordId)) continue;
             selected.Add(id);
-            if (!snapshot.CanPrepare) continue;
+            if (original.Target.Step == EnrichmentStep.Expand ? !snapshot.CanExpand : !snapshot.CanPrepare) continue;
             var key = original.Target;
             if (key.Step != EnrichmentStep.Expand)
             {
@@ -63,7 +63,7 @@ public sealed class EnrichmentTextBatchExecutor(IEnrichmentTaskRepository tasks,
                 if (string.IsNullOrWhiteSpace(bookId) || await books.GetByIdAsync(bookId, token) is not { Status: true }) continue;
                 var input = await expansions.ReadAsync(key, token);
                 if (input == null || input.Version != round.Input) continue;
-                var item = VocabularyExpansionClient.BatchItem(call, input, snapshot.Enrichment.Text, bookId,
+                var item = VocabularyExpansionClient.BatchItem(call, input, snapshot.Enrichment.Expansion, bookId,
                     Math.Max(round.ConsumedFailures, round.RecoveryId == null ? 0 : 1));
                 work.Add(new(id, task, new(call, item.Prompt, content =>
                 {
@@ -90,15 +90,16 @@ public sealed class EnrichmentTextBatchExecutor(IEnrichmentTaskRepository tasks,
         foreach (var group in work.GroupBy(w => w.Task.Target.Step))
         {
             var kind = group.Key.ToString();
+            var model = group.Key == EnrichmentStep.Expand ? snapshot.Enrichment.Expansion : snapshot.Enrichment.Text;
             var instructions = group.Key == EnrichmentStep.Expand ? VocabularyExpansionClient.Instructions : OpenAiPreparationClient.Instructions;
             var size = BatchSize(kind);
-            var limit = await batches.LimitAsync(kind, snapshot.TextVersion!, size.Initial, size.Maximum, token);
+            var limit = await batches.LimitAsync(kind, snapshot.BatchVersion(kind)!, size.Initial, size.Maximum, token);
             var queue = group.ToArray();
             for (var index = 0; index < queue.Length;)
             {
                 bool Single(Work item) => item.Task.Rounds.Single(r => r.Number == item.Task.CurrentRound).ForceSingle;
                 var chunk = Single(queue[index]) ? [queue[index]] : queue.Skip(index).TakeWhile(w => !Single(w)).Take(limit).ToArray();
-                while (chunk.Length > 0 && AiTextBatchClient.Body(snapshot.Enrichment.Text, instructions, chunk.Select(w => w.Item).ToArray()).Length > AiTextBatchClient.MaximumBytes)
+                while (chunk.Length > 0 && AiTextBatchClient.Body(model, instructions, chunk.Select(w => w.Item).ToArray()).Length > AiTextBatchClient.MaximumBytes)
                     chunk = chunk.Take(chunk.Length - 1).ToArray();
                 if (chunk.Length == 0)
                 {
@@ -109,7 +110,7 @@ public sealed class EnrichmentTextBatchExecutor(IEnrichmentTaskRepository tasks,
                     continue;
                 }
                 index += chunk.Length;
-                if (runtime.Current.TextVersion != snapshot.TextVersion) return Finish();
+                if (runtime.Current.BatchVersion(kind) != snapshot.BatchVersion(kind)) return Finish();
                 var service = await gate.EnterAsync("text", false, token);
                 if (service.LeaseId == null) return Finish(Math.Max(Now + 5_000, service.NextAttemptAtUnixMs));
                 var completed = false;
@@ -124,11 +125,11 @@ public sealed class EnrichmentTextBatchExecutor(IEnrichmentTaskRepository tasks,
                         var guard = await tasks.ClaimAsync(item.Task.Id, "enrichment-text-batch", Now, Now + 900_000, token);
                         if (guard != null) members.Add(new(item.Item.Id, guard));
                     }
-                    var receipt = members.Count == 0 ? null : await batches.BeginAsync(kind, snapshot.TextVersion!, members, Now, token);
+                    var receipt = members.Count == 0 ? null : await batches.BeginAsync(kind, snapshot.BatchVersion(kind)!, members, Now, token);
                     if (receipt == null) continue;
                     var ids = receipt.Members.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
                     var requestStarted = Stopwatch.GetTimestamp();
-                    response = await client.SendAsync(snapshot.Enrichment.Text, instructions, chunk.Where(w => ids.Contains(w.Item.Id)).Select(w => w.Item).ToArray(), token);
+                    response = await client.SendAsync(model, instructions, chunk.Where(w => ids.Contains(w.Item.Id)).Select(w => w.Item).ToArray(), token);
                     var requestMs = Stopwatch.GetElapsedTime(requestStarted).TotalMilliseconds;
                     requests++;
                     requestMilliseconds += requestMs;
@@ -142,7 +143,7 @@ public sealed class EnrichmentTextBatchExecutor(IEnrichmentTaskRepository tasks,
                         CancellationToken.None, service, new(settings.ServiceFailureThreshold, settings.ServicePauseSeconds,
                             settings.MaxServicePauseSeconds, settings.ThrottleInitialSeconds, settings.ThrottleMaxSeconds));
                     completed = true;
-                    if (kind == "Expand") limit = await batches.LimitAsync(kind, snapshot.TextVersion!, size.Initial, size.Maximum, token);
+                    if (kind == "Expand") limit = await batches.LimitAsync(kind, snapshot.BatchVersion(kind)!, size.Initial, size.Maximum, token);
                     foreach (var item in chunk) pending.Remove(item.SelectedId);
                     logger?.LogInformation("Autonomous text batch: kind {Kind}, items {Items}, validated {Validated}, outcome {Outcome}, timeout {Timeout}, requestMs {RequestMs}, commitMs {CommitMs}, nextSize {NextSize}",
                         kind, receipt.Members.Count, valid, outcome, response.ErrorCode == "batch.timeout", requestMs,
