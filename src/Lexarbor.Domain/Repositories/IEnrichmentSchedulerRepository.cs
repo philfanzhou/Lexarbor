@@ -21,7 +21,7 @@ public sealed record EnrichmentServiceStatus(string Id, string ConfigurationVers
 public sealed record EnrichmentServiceProbe(string Id, string ServiceId, string Result, bool RequestMade,
     long StartedAtUnixMs, long? FinishedAtUnixMs);
 public sealed record EnrichmentCallCompletion(EnrichmentExecutionGuard Guard, string CallId, EnrichmentCallResult Result,
-    string ErrorCode, long? NextAttemptAtUnixMs);
+    string ErrorCode, long? NextAttemptAtUnixMs, bool FollowServiceBackoff = true);
 
 public sealed record EnrichmentDispatch(string Id, string WordId, string Step, string Lane, long QueuedAtUnixMs);
 public sealed record EnrichmentServiceAvailability(int AvailableSlots, long NextCheckAtUnixMs);

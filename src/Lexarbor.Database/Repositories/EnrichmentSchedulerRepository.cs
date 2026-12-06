@@ -248,7 +248,7 @@ public sealed partial class EnrichmentSchedulerRepository(VocabularyDbContext co
             if (completion != null)
             {
                 if (tasks == null || admission.Probe || !requestMade) throw new InvalidOperationException("A catalog call completion requires the scoped task repository.");
-                var next = completion.Result == EnrichmentCallResult.Throttled
+                var next = completion.Result == EnrichmentCallResult.Throttled && completion.FollowServiceBackoff
                     ? Math.Max(completion.NextAttemptAtUnixMs ?? now + 1000, row.NextAttemptAtUnixMs) : completion.NextAttemptAtUnixMs;
                 await tasks.FinishCallInTransactionAsync(completion.Guard, completion.CallId, completion.Result,
                     completion.ErrorCode, now, next, CancellationToken.None);

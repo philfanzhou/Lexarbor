@@ -277,6 +277,29 @@ public sealed partial class EnrichmentTargetExecutorTests
         Assert.Equal(scenario is "missing" or "disabled" or "uncertain" ? EnrichmentState.Waiting : EnrichmentState.Failed, Round(result).State);
     }
 
+    [Theory]
+    [InlineData("throttle")]
+    [InlineData("balance")]
+    public async Task LastAudioTargetCanRetryOnAnotherSubscription(string failure)
+    {
+        await using var f = await Fixture.Create(fields: false, shared: true);
+        await f.Publish(new()
+        {
+            ["Enrichment:Tts:AdditionalApiKeys"] = "second-test-key",
+            ["Enrichment:ThrottleInitialSeconds"] = "60"
+        });
+        f.Http.SpeechOutcome = failure;
+        var pending = (await f.Run(Key()))!;
+        Assert.Equal(EnrichmentState.Waiting, Round(pending).State);
+        Assert.Equal(0, Round(pending).ConsumedFailures);
+        f.Clock.Now += 1000;
+        f.Http.SpeechOutcome = "ready";
+        var completed = (await f.Executor.ExecuteAsync(pending.Id, "retry", Ct))!;
+        Assert.Equal(EnrichmentState.Succeeded, Round(completed).State);
+        Assert.Equal(2, f.Http.SpeechCalls);
+        Assert.Single(await f.Db.VocabularyAudioBindings.ToArrayAsync(Ct));
+    }
+
     [Fact]
     public async Task SeparateAccents_OnlyFailedSideContinues_ThrottleDoesNotSpendFailureBudget()
     {
