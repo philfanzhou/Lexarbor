@@ -101,6 +101,7 @@ const definitions: Definition[] = [
   ["Models:Speech:Endpoint", "speech", "tts", "url", "live", "", null, null, null, "enrichment", "enrichment.tts.endpoint", false],
   ["Models:Speech:Model", "speech", "tts", "text", "live", "speech-2.8-hd", null, null, null, "enrichment", "enrichment.tts.model", false],
   ["Models:Speech:ApiKey", "speech", "tts", "secret", "live", null, null, null, null, "enrichment", "enrichment.tts.apiKey", false],
+  ["Models:Speech:AdditionalApiKeys", "speech", "tts", "secret", "live", null, null, null, null, "enrichment", "enrichment.tts.additionalApiKeys", false],
   ["Models:Speech:TimeoutSeconds", "speech", "tts", "integer", "live", 120, 1, 300, null, "enrichment", "enrichment.tts.timeoutSeconds", false],
   ["Models:Speech:Uk:Voice", "speech", "uk", "text", "live", "", null, null, null, "enrichment", "enrichment.tts.uk.voice", false],
   ["Models:Speech:Uk:Style", "speech", "uk", "text", "live", "", null, null, null, "enrichment", "enrichment.tts.uk.style", false],
@@ -394,7 +395,7 @@ export function modelOf(catalog: Catalog, at = revision) {
     enrichment: {
       fieldsEnabled: configured(reasoning), audioEnabled: configured(reasoning) && configured(speech),
       text: reasoning,
-      tts: { ...speech, provider, uk: voice('uk'), us: voice('us') },
+      tts: { ...speech, hasAdditionalApiKeys: wired(catalog, 'enrichment.tts.additionalApiKeys').hasValue, provider, uk: voice('uk'), us: voice('us') },
       concurrency: value('enrichment.concurrency'), failureBudget: value('enrichment.failureBudget'),
       serviceFailureThreshold: value('enrichment.serviceFailureThreshold'),
       servicePauseSeconds: value('enrichment.servicePauseSeconds'), maxServicePauseSeconds: value('enrichment.maxServicePauseSeconds'),
