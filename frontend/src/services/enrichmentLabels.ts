@@ -50,10 +50,10 @@ export const activityDescriptions: Record<string, string> = {
   Fields: '补齐已有词汇缺失的音标和词性。', Expand: '生成新词并加入补充词书，已有词直接复用。', Audio: '补齐英式、美式及释义专用读音。'
 }
 export const requirementLabels: Record<string, string> = {
-  text: '配置文本模型', supplement: '检查补充词书', ukSpeech: '检查英式语音配置', usSpeech: '检查美式语音配置', storage: '配置音频存储'
+  enableExpansion: '启用词汇扩展', text: '配置文本模型', supplement: '检查补充词书', ukSpeech: '检查英式语音配置', usSpeech: '检查美式语音配置', storage: '配置音频存储'
 }
 export const requirementLinks: Record<string, string> = {
-  text: '/settings/text', supplement: '/books', ukSpeech: '/settings/speech', usSpeech: '/settings/speech', storage: '/settings/audio-storage'
+  enableExpansion: '/settings/text', text: '/settings/text', supplement: '/books', ukSpeech: '/settings/speech', usSpeech: '/settings/speech', storage: '/settings/audio-storage'
 }
 export const callLabels: Record<string, string> = { Started: '请求已发出，结果待确认', Succeeded: '成功', Throttled: '服务限流', TransientFailure: '暂时失败', TerminalFailure: '本轮停止' }
 export const cleanupLabels: Record<string, string> = { Waiting: '等待清理', Claimed: '正在清理', Observed: '已确认清理' }
@@ -62,6 +62,9 @@ export function guidance(task: EnrichmentTask): { title: string; description: st
   if (task.current.fieldsNotRequired && !task.missing) return { title: '短语无需补全', description: '已确认这是短语，无需补单词音标和词性；读音生成单独继续。' }
   if (!task.applicable) return { title: '无需处理', description: task.inheritsDefault ? '此释义已恢复使用单词的默认读音。' : '词条或生成需求已经变化，这条任务仅保留历史。' }
   if (!task.missing) return { title: '已完成，无需重试', description: task.step === 'Expand' ? '本轮扩展已处理。没有可靠的新词时也会正常完成；可在词条中查看已有关系。' : '当前需要的内容已经具备，系统不会重复生成。' }
+  if (task.step === 'Expand' && task.waitReason === 'Disabled') return {
+    title: '词汇扩展已关闭', description: '在模型设置中启用词汇扩展后，后台会继续处理。', link: '/settings/text', action: '打开词汇扩展设置'
+  }
   if (task.waitReason === 'StorageDisabled') return { title: '需要配置音频存储', description: '存储就绪后，缺失的读音会自动继续生成。', link: '/settings/audio-storage', action: '检查音频存储' }
   if (task.waitReason === 'PreparationPending') return {
     title: '等待前置发音准备', description: '文本模型正在准备读音和字段，完成后此步骤会自动继续；无需手动重试。'

@@ -5,10 +5,10 @@ public sealed record EnrichmentAdminConfiguration(bool FieldsEnabled, bool Audio
     bool CanPrepare, bool CanTtsUk, bool CanTtsUs, int FailureBudget, string DefaultPreparationVersion,
     string SpecificPreparationVersion, string UkAudioVersion, string UsAudioVersion,
     string TextServiceId, string TextServiceVersion, string TtsServiceId, string TtsServiceVersion, string? ExpansionBookId = null, bool ExpansionDestinationManaged = false,
-    string? ExpansionTaskVersion = null, bool? ExpansionConfigured = null, string[]? SpeechSubscriptionIds = null)
+    string? ExpansionTaskVersion = null, bool? ExpansionConfigured = null, string[]? SpeechSubscriptionIds = null, bool ExpansionEnabled = false)
 {
     public string[] TtsServiceIds => SpeechSubscriptionIds ?? [TtsServiceId];
-    public bool CanExpand => ExpansionConfigured ?? CanPrepare;
+    public bool CanExpand => ExpansionEnabled && (ExpansionConfigured ?? CanPrepare);
     public string Version(EnrichmentTargetKey key) => key.Step == EnrichmentStep.Expand ? (ExpansionTaskVersion ?? TextServiceVersion + ".expand-v1") : key.Step == EnrichmentStep.Audio
         ? key.Locale == AudioLocale.EnGb ? UkAudioVersion : UsAudioVersion
         : (key.MeaningId == null ? DefaultPreparationVersion : SpecificPreparationVersion)

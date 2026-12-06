@@ -10,7 +10,7 @@ public sealed partial class EnrichmentSchedulerRepository(VocabularyDbContext co
 {
     private readonly UnitOfWork _writer = new(context);
 
-    public Task<IReadOnlyList<EnrichmentTargetKey>> DiscoverAsync(int batchSize, IReadOnlyList<string> recentWordIds, CancellationToken token)
+    public Task<IReadOnlyList<EnrichmentTargetKey>> DiscoverAsync(int batchSize, IReadOnlyList<string> recentWordIds, CancellationToken token, bool includeExpansion = true)
     {
         if (batchSize is < 1 or > 1000 || recentWordIds.Count > 256) throw new ArgumentOutOfRangeException(nameof(batchSize));
         return _writer.ExecuteAdmittedTransactionAsync<IReadOnlyList<EnrichmentTargetKey>>(async () =>
@@ -58,7 +58,7 @@ public sealed partial class EnrichmentSchedulerRepository(VocabularyDbContext co
             foreach (var id in recentWordIds.Concat(newest).Concat(words).Distinct(StringComparer.Ordinal))
                 await DefaultAsync(id, result);
             foreach (var id in notifiedMeanings.Concat(newestMeanings).Concat(meanings).Distinct(StringComparer.Ordinal))
-                await SpecificAsync(id, result);
+                await SpecificAsync(id, result, includeExpansion);
             await context.SaveChangesAsync();
             context.Entry(wordCursor).State = EntityState.Detached; context.Entry(meaningCursor).State = EntityState.Detached;
             return result.ToArray();
@@ -97,11 +97,11 @@ public sealed partial class EnrichmentSchedulerRepository(VocabularyDbContext co
         }
     }
 
-    private async Task SpecificAsync(string id, HashSet<EnrichmentTargetKey> result)
+    private async Task SpecificAsync(string id, HashSet<EnrichmentTargetKey> result, bool includeExpansion)
     {
         var meaning = await context.VocabularyMeanings.AsNoTracking().SingleOrDefaultAsync(m => m.Id == id);
         if (meaning == null) return;
-        if (!await context.EnrichmentGeneratedWords.AnyAsync(g => g.WordId == meaning.VocabularyId)
+        if (includeExpansion && !await context.EnrichmentGeneratedWords.AnyAsync(g => g.WordId == meaning.VocabularyId)
             && !await context.VocabularyMeaningUnits.AnyAsync(p => p.MeaningId == id && p.EntryKind == "phrase"))
             result.Add(new(meaning.VocabularyId, id, null, EnrichmentStep.Expand));
         foreach (var locale in new[] { AudioLocale.EnGb, AudioLocale.EnUs })

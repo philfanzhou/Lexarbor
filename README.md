@@ -13,7 +13,7 @@ Lexarbor is a self-hosted vocabulary catalog and quiz service. It combines a .NE
 - Generate four-option translation questions from one vocabulary book.
 - Generate [on-demand learning questions](docs/api/LearningQuestions.md), including vocabulary family practice during review.
 - Browse enabled books and [look up vocabulary families](docs/api/VocabularyFamilies.md) with a Lexarbor-issued API key.
-- Automatically complete missing IPA/POS and expand word forms and derivatives when a text model is configured; new words use the existing submission supplement. See [Vocabulary expansion](docs/api/VocabularyExpansion.md).
+- Automatically complete missing IPA/POS with a configured text model. Enable vocabulary expansion to generate word forms and derivatives; new words use the existing submission supplement. See [Vocabulary expansion](docs/api/VocabularyExpansion.md).
 - Accept definitions no book has from one authenticated integration client, review them (optionally with AI advice), and store approved ones in a supplementary book; see [Meaning submissions](docs/api/MeaningSubmissions.md).
 - Serve the business API and administration UI from one HTTP endpoint.
 - Protect administration routes with an external OIDC identity provider and an administrator role.

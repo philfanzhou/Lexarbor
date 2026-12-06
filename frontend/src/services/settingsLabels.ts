@@ -70,6 +70,7 @@ interface FieldLabel {
 export const settingLabels: Record<string, FieldLabel> = {
   'Models:Tasks:Preparation:Model': { label: '词条补全与发音规划模型', placeholder: '留空时使用默认推理模型' },
   'Models:Tasks:Preparation:Effort': { label: '词条补全与发音规划思考档位' },
+  'Enrichment:ExpansionEnabled': { label: '启用词汇扩展', description: '默认关闭。开启后，后台会为符合条件的释义生成词形和派生词。' },
   'Models:Tasks:Expansion:Model': { label: '词汇扩展模型', placeholder: '留空时使用默认推理模型' },
   'Models:Tasks:Expansion:Effort': { label: '词汇扩展思考档位' },
   'Models:Tasks:AutomaticReview:Model': { label: '投稿自动审核模型', placeholder: '留空时使用默认推理模型' },

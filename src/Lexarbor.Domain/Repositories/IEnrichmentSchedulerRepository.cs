@@ -31,7 +31,7 @@ public sealed record EnrichmentDiscoveryProgress(int WordsScanned, int WordsTota
 public interface IEnrichmentSchedulerRepository
 {
     Task<EnrichmentDiscoveryProgress?> DiscoveryProgressAsync(CancellationToken token) => Task.FromResult<EnrichmentDiscoveryProgress?>(null);
-    Task<IReadOnlyList<EnrichmentTargetKey>> DiscoverAsync(int batchSize, IReadOnlyList<string> recentWordIds, CancellationToken token);
+    Task<IReadOnlyList<EnrichmentTargetKey>> DiscoverAsync(int batchSize, IReadOnlyList<string> recentWordIds, CancellationToken token, bool includeExpansion = true);
     Task<IReadOnlyList<EnrichmentDispatch>> PlanAsync(int limit, long now, IReadOnlyList<string> excludedWords, CancellationToken token, bool expansionReady = true, bool preparationReady = true);
     Task<IReadOnlyList<string>> DueAsync(int limit, long now, CancellationToken token);
     Task<EnrichmentServiceAdmission> EnterServiceAsync(string serviceId, string configurationVersion,

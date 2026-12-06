@@ -415,6 +415,7 @@ internal static class ConfigurationCatalog
     // A module field is named by its dotted name, which keeps the sections' former titles.
     private static (string Group, string Section) Location(string name)
     {
+        if (name == "enrichment.expansionEnabled") return ("text", "expansion");
         if (name.StartsWith("tasks.", StringComparison.Ordinal)) return ("text", name.Split('.')[1]);
         if (name.StartsWith("enrichment.text.", StringComparison.Ordinal)) return ("text", "reasoning");
         if (name.StartsWith("enrichment.tts.uk.", StringComparison.Ordinal)) return ("speech", "uk");
@@ -440,6 +441,7 @@ internal static class ConfigurationCatalog
     {
         public static readonly IReadOnlyDictionary<string, string> Names = new Dictionary<string, string>(StringComparer.Ordinal)
         {
+            ["enrichment.expansionEnabled"] = "Enable vocabulary expansion",
             ["reviewAssistant.autoReviewEnabled"] = "Automatic submission review",
             ["enrichment.text.endpoint"] = "Reasoning service endpoint",
             ["enrichment.text.model"] = "Reasoning model",

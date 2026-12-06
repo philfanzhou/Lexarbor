@@ -540,8 +540,7 @@ revision with S3, rate limits and the restart-only settings.
   vocabulary. The page says when the reasoning connection its advice relies on is
   missing.
 - **视觉推理** (Reasoning model) configures the shared model used for notebook photos, submission review, field enrichment,
-  pronunciation preparation and vocabulary expansion. Configuration activates
-  these capabilities automatically; there is no separate enable switch.
+  pronunciation preparation and vocabulary expansion. Enable vocabulary expansion in its section to start processing. It defaults to off.
 - **语音生成** (Speech generation) contains the speech client, and separate UK and US voices and speeds. Its
   status lines name the reasoning connection and Audio storage as its dependencies,
   both reached from the settings navigation.

@@ -131,6 +131,7 @@ internal static class EnrichmentAdminQueries
             ), reasons AS (
               SELECT a.*, CASE
                 WHEN NOT Applicable OR NOT Missing OR RoundState='Failed' THEN NULL
+                WHEN Step='Expand' AND NOT @expansionEnabled THEN 'Disabled'
                 WHEN NOT Enabled THEN 'ConfigurationMissing'
                 WHEN NOT StorageReady THEN 'StorageDisabled'
                 WHEN NOT Configured OR Blocked THEN 'ConfigurationMissing'
@@ -155,7 +156,7 @@ internal static class EnrichmentAdminQueries
             """;
         object[] parameters = [new NpgsqlParameter("@book",c.ExpansionBookId ?? ""), new NpgsqlParameter("@budget",c.FailureBudget),new NpgsqlParameter("@fields",c.FieldsEnabled),
             new NpgsqlParameter("@audio",c.AudioEnabled),new NpgsqlParameter("@uk",c.CanTtsUk),new NpgsqlParameter("@us",c.CanTtsUs),
-            new NpgsqlParameter("@expansion",c.CanExpand),new NpgsqlParameter("@prepare",c.CanPrepare),new NpgsqlParameter("@storage",c.StorageEnabled),new NpgsqlParameter("@now",now),
+            new NpgsqlParameter("@expansionEnabled",c.ExpansionEnabled),new NpgsqlParameter("@expansion",c.CanExpand),new NpgsqlParameter("@prepare",c.CanPrepare),new NpgsqlParameter("@storage",c.StorageEnabled),new NpgsqlParameter("@now",now),
             new NpgsqlParameter("@textId",c.TextServiceId),new NpgsqlParameter("@textVersion",c.TextServiceVersion),
             new NpgsqlParameter("@ttsIds",c.TtsServiceIds),new NpgsqlParameter("@ttsVersion",c.TtsServiceVersion),
             new NpgsqlParameter("@recoveryErrors",EnrichmentRecoveryPolicy.Recoverable.ToArray()),
