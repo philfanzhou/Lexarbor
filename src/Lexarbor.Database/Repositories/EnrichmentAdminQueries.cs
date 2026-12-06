@@ -121,7 +121,13 @@ internal static class EnrichmentAdminQueries
                 CASE WHEN Step='Audio' THEN ts.next_attempt_at_unix_ms ELSE txt.next_attempt_at_unix_ms END AS ServiceNext
               FROM source s
               LEFT JOIN enrichment_service txt ON txt.id=@textId AND txt.configuration_version=@textVersion
-              LEFT JOIN enrichment_service ts ON ts.id=@ttsId AND ts.configuration_version=@ttsVersion
+              CROSS JOIN (
+                SELECT sub.blocked, sub.paused, sub.next_attempt_at_unix_ms
+                FROM unnest(@ttsIds) AS pool(id)
+                LEFT JOIN enrichment_service sub ON sub.id=pool.id AND sub.configuration_version=@ttsVersion
+                ORDER BY coalesce(sub.blocked,false), coalesce(sub.paused,false), coalesce(sub.next_attempt_at_unix_ms,0)
+                LIMIT 1
+              ) ts
             ), reasons AS (
               SELECT a.*, CASE
                 WHEN NOT Applicable OR NOT Missing OR RoundState='Failed' THEN NULL
@@ -151,7 +157,7 @@ internal static class EnrichmentAdminQueries
             new NpgsqlParameter("@audio",c.AudioEnabled),new NpgsqlParameter("@uk",c.CanTtsUk),new NpgsqlParameter("@us",c.CanTtsUs),
             new NpgsqlParameter("@expansion",c.CanExpand),new NpgsqlParameter("@prepare",c.CanPrepare),new NpgsqlParameter("@storage",c.StorageEnabled),new NpgsqlParameter("@now",now),
             new NpgsqlParameter("@textId",c.TextServiceId),new NpgsqlParameter("@textVersion",c.TextServiceVersion),
-            new NpgsqlParameter("@ttsId",c.TtsServiceId),new NpgsqlParameter("@ttsVersion",c.TtsServiceVersion),
+            new NpgsqlParameter("@ttsIds",c.TtsServiceIds),new NpgsqlParameter("@ttsVersion",c.TtsServiceVersion),
             new NpgsqlParameter("@recoveryErrors",EnrichmentRecoveryPolicy.Recoverable.ToArray()),
             new NpgsqlParameter("@recoveryPolicy",EnrichmentRecoveryPolicy.ReceiptSuffix)];
         return context.Database.SqlQueryRaw<EnrichmentAdminRow>(sql, parameters);

@@ -233,7 +233,8 @@ public sealed class EnrichmentTargetExecutor(IEnrichmentTaskRepository tasks, IE
                 || ConfigurationVersion(task.Target, runtime.Current) != round.ConfigurationVersion) return false;
             if (services != null)
             {
-                service = await services.EnterAsync("tts", false, ct);
+                service = await services.EnterAsync("tts", false, ct, dispatch.ServiceIds.Count > 0 ? dispatch.ServiceIds : null);
+                dispatch.SelectedServiceId = service.ServiceId;
                 cleanup!.Admission = service;
                 if (service.LeaseId == null) return false;
             }
@@ -245,7 +246,10 @@ public sealed class EnrichmentTargetExecutor(IEnrichmentTaskRepository tasks, IE
             return await WaitAsync(guard, reason, Math.Max(1000, service.NextAttemptAtUnixMs - Now), token);
         if (service?.LeaseId != null)
         {
-            var completion = called && result.RequestMade ? Completion(guard, callId, "tts", result.Outcome.ToString(), result.ErrorCode, result.RetryAfter) : null;
+            var targetOutcome = result.Outcome.ToString();
+            if (runtime.Current.Enrichment.SpeechCredentials.Count > 1 && result.ErrorCode is ("credentials_rejected" or "balance_required"))
+                targetOutcome = "Throttled";
+            var completion = called && result.RequestMade ? Completion(guard, callId, "tts", targetOutcome, result.ErrorCode, result.RetryAfter) : null;
             var next = await cleanup!.FinishAsync(completion);
             callFinished = completion != null;
             if (result.Outcome == PronunciationSpeechOutcome.Throttled) result = result with { RetryAfter = TimeSpan.FromMilliseconds(Math.Max(1000, next - Now)) };

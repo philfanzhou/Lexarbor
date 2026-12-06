@@ -10,6 +10,26 @@ namespace Lexarbor.Service.Tests;
 public sealed partial class EnrichmentTargetExecutorTests
 {
     [Fact]
+    public async Task ThrottledSpeechSubscriptionLeavesTheOtherAvailable()
+    {
+        await using var f = await Fixture.Create(shared: true);
+        await f.Publish(new() { ["Enrichment:Tts:AdditionalApiKeys"] = "other-test-key" });
+        var gate = new EnrichmentServiceGate(new EnrichmentSchedulerRepository(f.Db, f.Tasks), f.Runtime, f.Clock);
+        var primary = EnrichmentServiceGate.Identity("tts", f.Runtime.Current);
+        var first = await gate.EnterAsync("tts", false, Ct, [primary]);
+        Assert.NotNull(first.LeaseId);
+        await gate.FinishAsync(first, "Throttled", "rate_limited", true, TimeSpan.FromMinutes(10), Ct);
+        var second = await gate.EnterAsync("tts", false, Ct);
+        Assert.NotNull(second.LeaseId);
+        Assert.NotEqual(primary, second.ServiceId);
+        await gate.FinishAsync(second, "Throttled", "rate_limited", true, TimeSpan.FromMinutes(2), Ct);
+        var waiting = await gate.EnterAsync("tts", false, Ct);
+        Assert.Null(waiting.LeaseId);
+        Assert.Equal(second.ServiceId, waiting.ServiceId);
+        Assert.Equal(0, (await gate.AvailabilityAsync("tts", Ct)).AvailableSlots);
+    }
+
+    [Fact]
     public async Task Worker_QueuedExpansionYieldsToPreparationForTheSameWordOnRefill()
     {
         await using var f = await Fixture.Create(shared: true);

@@ -21,6 +21,6 @@ public sealed class EnrichmentAdminConfigurationProvider(EnrichmentRuntimeConfig
             Version(EnrichmentStep.Audio), Version(EnrichmentStep.Audio, AudioLocale.EnUs),
             EnrichmentServiceGate.Identity("text", snapshot), snapshot.TextServiceVersion ?? "configuration.missing",
             EnrichmentServiceGate.Identity("tts", snapshot), snapshot.TtsServiceVersion ?? "configuration.missing", destination?.BookId ?? submissions?.BookId, destination?.Managed ?? false,
-            Version(EnrichmentStep.Expand), snapshot.CanExpand);
+            Version(EnrichmentStep.Expand), snapshot.CanExpand, snapshot.Enrichment.SpeechCredentials.Keys.ToArray());
     }
 }

@@ -38,7 +38,8 @@ public static class EnrichmentSettingsEndpoints
                 ["editable"] = source.Editable,
                 ["reason"] = source.Editable ? null : "Overridden by deployment configuration."
             };
-            var name = field.Secret ? field.Name[..^6] + "hasApiKey" : field.Name;
+            var name = field.Name == "enrichment.tts.additionalApiKeys" ? "enrichment.tts.hasAdditionalApiKeys"
+                : field.Secret ? field.Name[..^6] + "hasApiKey" : field.Name;
             Set(body, name.Split('.'), field.Secret
                 ? JsonValue.Create(!string.IsNullOrWhiteSpace(current.Fields[field.Key]!.GetValue<string>()))
                 : current.Fields[field.Key]?.DeepClone());

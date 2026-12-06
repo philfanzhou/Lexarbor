@@ -448,6 +448,7 @@ internal static class ConfigurationCatalog
             ["enrichment.tts.endpoint"] = "Speech service endpoint",
             ["enrichment.tts.model"] = "Speech model",
             ["enrichment.tts.apiKey"] = "Speech API key",
+            ["enrichment.tts.additionalApiKeys"] = "Additional speech API keys (comma-separated)",
             ["enrichment.tts.timeoutSeconds"] = "Speech timeout (seconds)",
             ["enrichment.tts.uk.voice"] = "British voice",
             ["enrichment.tts.uk.style"] = "British style",

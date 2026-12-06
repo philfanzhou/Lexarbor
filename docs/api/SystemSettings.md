@@ -575,3 +575,5 @@ Incomplete automatic settings can be saved; the panel reports pause and explains
 that configuration repair resumes pending work automatically. Enabling authorizes
 AI decisions without confirmation and carries the risk of incorrect shared
 catalog entries. See [the automatic review contract](MeaningSubmissions.md#automatic-review-default-off).
+
+The speech group accepts additional subscriptions for the same endpoint in the write-only secret `Models:Speech:AdditionalApiKeys`. Enter comma-separated keys alongside the primary speech key. Background jobs share the configured voices and total worker concurrency. Each distinct subscription has its own admission, backoff and recovery probes. Editing the extra keys takes effect for new requests and preserves existing audio and pronunciation plans. Speech preview uses the primary key.
