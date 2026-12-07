@@ -55,3 +55,16 @@ public interface IVocabCardLocationRepository
 
     Task AddAsync(VocabCardLocation location, CancellationToken cancellationToken = default);
 }
+
+/// <summary>
+/// Words credited to a learner's daily word count outside the day's two groups.
+/// A word has at most one credit per date; the first source to credit it is kept.
+/// </summary>
+public interface IVocabDailyCreditRepository
+{
+    /// <summary>Writes immediately in the caller's transaction; an existing credit for the word and date is kept.</summary>
+    Task AddAsync(Guid studentId, DateOnly localDate, string wordKey, VocabDailyCreditSource source, DateTimeOffset creditedAt,
+        CancellationToken cancellationToken = default);
+
+    Task<IReadOnlyList<string>> ListWordsAsync(Guid studentId, DateOnly localDate, CancellationToken cancellationToken = default);
+}

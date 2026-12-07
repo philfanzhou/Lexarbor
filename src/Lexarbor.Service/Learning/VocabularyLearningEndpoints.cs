@@ -280,6 +280,11 @@ public static class VocabularyLearningEndpoints
             inScopeCompleted = snapshot.ReviewCompleted,
             allDue = snapshot.AllDueCount,
         },
+        dailyWords = new
+        {
+            counted = snapshot.DailyWordsCounted,
+            target = snapshot.DailyWordsTarget,
+        },
         dayCompleted = snapshot.CompletedAt is not null,
         completedAt = snapshot.CompletedAt,
         canLearnExtra = snapshot.CanLearnExtra,

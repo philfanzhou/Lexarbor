@@ -130,7 +130,7 @@ public sealed class UnitPracticeTests
         await db.Database.ExecuteSqlAsync($"INSERT INTO learner_identity(id) VALUES ({student})", Ct);
         await storage.EnsureAsync(caller, Ct);
         await new LearningStorage(database.ConnectionString).EnsureAsync(caller, Ct);
-        Assert.True(await db.Database.SqlQuery<bool>($"SELECT (version=9 AND store_id={storeId} AND generation={generation}) AS \"Value\" FROM learning_schema_version").SingleAsync(Ct));
+        Assert.True(await db.Database.SqlQuery<bool>($"SELECT (version=10 AND store_id={storeId} AND generation={generation}) AS \"Value\" FROM learning_schema_version").SingleAsync(Ct));
         Assert.True(await db.Learners.AnyAsync(s => s.Id == student, Ct));
         Assert.Empty(await db.UnitPracticeSessions.ToListAsync(Ct));
     }
@@ -312,13 +312,57 @@ public sealed class UnitPracticeTests
             VALUES ({session}, 1, 'apple', 'apple-m', 'apple', '苹果', {Guid.NewGuid()})
             """, Ct);
         await storage.EnsureAsync(caller, Ct);
-        Assert.True(await db.Database.SqlQuery<bool>($"SELECT (version=9) AS \"Value\" FROM learning_schema_version").SingleAsync(Ct));
+        Assert.True(await db.Database.SqlQuery<bool>($"SELECT (version=10) AS \"Value\" FROM learning_schema_version").SingleAsync(Ct));
         var saved = await db.UnitPracticeSessions.SingleAsync(Ct);
         Assert.Equal("spelling", saved.Mode);
         var progress = await new UnitPracticeRepository(db).ProgressAsync(saved, Ct);
         Assert.Equal(UnitPracticeMode.Spelling, progress.Mode);
         Assert.Equal("Spelling", progress.NextQuestion!.Type);
         Assert.Equal("苹果", progress.NextQuestion.Meaning);
+    }
+
+    [Fact]
+    public async Task VersionNineUpgradeKeysOpenSessionsAndAddsAnEmptyCreditTable()
+    {
+        await using var database = new PostgreSqlTestDatabase(migrated: false);
+        var storage = new LearningStorage(database.ConnectionString);
+        const string caller = "daily-credit-upgrade";
+        var student = Guid.NewGuid();
+        var session = Guid.NewGuid();
+        var question = Guid.NewGuid();
+        await using var db = new LearningDbContext(storage.Options(caller));
+        var createSchema = "CREATE SCHEMA " + LearningStorage.Schema(caller);
+        await db.Database.ExecuteSqlRawAsync(createSchema, Ct);
+        foreach (var file in new[] { "SchemaV1.sql", "ArchiveV2.sql", "UnitPracticeV3.sql", "UnitPracticeModesV4.sql", "StorageCleanupV5.sql",
+            "CardLocationV6.sql", "PhotoImportTasksV7.sql", "BookScreeningV8.sql", "ScreeningSwitchV9.sql" })
+        {
+            using var stream = typeof(LearningStorage).Assembly.GetManifestResourceStream("Lexarbor.Database.Learning." + file)!;
+            using var reader = new StreamReader(stream);
+            await db.Database.ExecuteSqlRawAsync(await reader.ReadToEndAsync(Ct), Ct);
+            if (file == "SchemaV1.sql")
+                await db.Database.ExecuteSqlRawAsync("CREATE TABLE learning_schema_version (version integer PRIMARY KEY, store_id uuid NOT NULL DEFAULT gen_random_uuid(), generation uuid); INSERT INTO learning_schema_version (version) VALUES (1)", Ct);
+        }
+        await db.Database.ExecuteSqlAsync($"INSERT INTO learner_identity(id) VALUES ({student})", Ct);
+        await db.Database.ExecuteSqlAsync($"INSERT INTO vocab_unit_practice(student_id, session_id, book_id, unit_id) VALUES ({student}, {session}, 'book', 'one')", Ct);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO vocab_unit_practice_item(session_id, position, word_id, meaning_id, word, meaning, first_question_id)
+            VALUES ({session}, 1, 'apple', 'apple-m', ' Apple ', '苹果', {question})
+            """, Ct);
+
+        await storage.EnsureAsync(caller, Ct);
+
+        Assert.True(await db.Database.SqlQuery<bool>($"SELECT (version=10) AS \"Value\" FROM learning_schema_version").SingleAsync(Ct));
+        var item = await db.UnitPracticeItems.AsNoTracking().SingleAsync(Ct);
+        Assert.Equal(("apple", " Apple ", (bool?)null), (item.WordKey, item.Word, item.FirstCorrect));
+        Assert.Empty(await db.VocabDailyCredits.ToListAsync(Ct));
+
+        // The session answered after the upgrade credits the derived key once.
+        var graded = await new UnitPracticeRepository(db).AnswerAsync(session, question, new("apple", null, null, false), Ct);
+        Assert.Equal((true, "apple"), (graded!.Value.Feedback.Correct, graded.Value.CreditedWord));
+        var replay = await new UnitPracticeRepository(db).AnswerAsync(session, question, new("apple", null, null, false), Ct);
+        Assert.Null(replay!.Value.CreditedWord);
+        await db.Database.ExecuteSqlAsync($"DELETE FROM learner_identity WHERE id = {student}", Ct);
+        Assert.Empty(await db.UnitPracticeItems.ToListAsync(Ct));
     }
 
     private static async Task<(HttpClient Client, string Path)> LearnerAsync(WebApplicationFactory<Program> host, string caller, Guid? studentId = null)

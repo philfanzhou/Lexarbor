@@ -10,6 +10,37 @@ public sealed partial class VocabularyLearningService
     private static int LearningCompleted(VocabPlanDay day) => day.Tasks is null or { LegacyDay: true } ? day.NewWordsLearned :
         Math.Min(day.NewWordsLearned, day.Tasks.NewRequired) + VocabDailyTasks.CompletedWords(day.Tasks.FillReviews, day.Tasks.FillReviewed);
 
+    /// <summary>The words assigned to the day across both groups.</summary>
+    private static int DailyWordTarget(VocabPlanDay day) => LearningRequired(day) + ReviewRequired(day);
+
+    /// <summary>
+    /// Distinct words credited on the day: finished words of both groups, new words learned that day
+    /// (including extra learning) and the credits of other sources. Uncapped. Legacy days keep their group counts.
+    /// </summary>
+    private static int DailyWordCount(VocabPlanDay day, IEnumerable<string> credits)
+    {
+        if (day.Tasks is not { LegacyDay: false } tasks) return LearningCompleted(day) + ReviewCompleted(day);
+        var words = new HashSet<string>(tasks.LearnedWords, StringComparer.Ordinal);
+        words.UnionWith(FinishedWords(tasks.FillReviews, tasks.FillReviewed));
+        words.UnionWith(FinishedWords(day.DueInScope, day.ReviewedInScope));
+        words.UnionWith(credits);
+        return words.Count;
+
+        static IEnumerable<string> FinishedWords(IEnumerable<CardKey> required, IReadOnlyCollection<CardKey> completed) =>
+            required.GroupBy(key => key.WordKey, StringComparer.Ordinal).Where(word => word.All(completed.Contains)).Select(word => word.Key);
+    }
+
+    /// <summary>
+    /// A day with assigned words is checked in once its word count reaches its target; finishing both
+    /// groups still qualifies. Legacy days keep their original rule.
+    /// </summary>
+    private static bool IsDayComplete(VocabPlanDay day, IReadOnlyCollection<string> credits) => IsDayComplete(day) ||
+        day.Tasks is { LegacyDay: false } && DailyWordTarget(day) > 0 && DailyWordCount(day, credits) >= DailyWordTarget(day);
+
+    private async Task<IReadOnlyCollection<string>> CreditsAsync(Guid studentId, DateOnly localDate, CancellationToken cancellationToken) =>
+        _creditRepository is null ? []
+            : await _creditRepository.ListWordsAsync(studentId, localDate, cancellationToken).ConfigureAwait(false);
+
     private async Task<(VocabPlanDay Day, bool Exists, bool Changed)> PrepareDayAsync(
         VocabPlan plan, DateOnly date, bool tolerateCatalogFailure, CancellationToken cancellationToken, string? answeredNewWord = null)
     {
@@ -83,10 +114,12 @@ public sealed partial class VocabularyLearningService
         return (day, exists, true);
     }
 
-    private async Task SaveDailyAsync(VocabPlanDay day, bool exists, CancellationToken cancellationToken)
+    private async Task SaveDailyAsync(VocabPlanDay day, bool exists, Guid studentId, CancellationToken cancellationToken)
     {
         day.UpdatedAt = DateTimeOffset.UtcNow;
-        if (IsDayComplete(day) && day.CompletedAt is null) day.CompletedAt = day.UpdatedAt;
+        if (day.CompletedAt is null && (IsDayComplete(day) || IsDayComplete(day,
+                await CreditsAsync(studentId, day.LocalDate, cancellationToken).ConfigureAwait(false))))
+            day.CompletedAt = day.UpdatedAt;
         if (exists) await _planDayRepository.UpdateAsync(day, cancellationToken).ConfigureAwait(false);
         else await _planDayRepository.AddAsync(day, cancellationToken).ConfigureAwait(false);
         await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -127,7 +160,7 @@ public sealed partial class VocabularyLearningService
             {
                 if (tasks.QuestionIds.Contains(pending.Id)) return VocabNextQuestionOutcome.Next(pending);
                 tasks.QuestionIds.Add(pending.Id);
-                try { await SaveDailyAsync(day, exists, cancellationToken).ConfigureAwait(false); }
+                try { await SaveDailyAsync(day, exists, plan.StudentId, cancellationToken).ConfigureAwait(false); }
                 catch (VocabPlanDayConflictException) when (retry < 4) { _unitOfWork.DiscardChanges(); continue; }
                 return VocabNextQuestionOutcome.Next(pending);
             }
@@ -158,7 +191,7 @@ public sealed partial class VocabularyLearningService
             try
             {
                 await _questionRepository.AddRangeAsync(batch, cancellationToken).ConfigureAwait(false);
-                await SaveDailyAsync(day, exists, cancellationToken).ConfigureAwait(false);
+                await SaveDailyAsync(day, exists, plan.StudentId, cancellationToken).ConfigureAwait(false);
                 if (batch.Count > 0) return VocabNextQuestionOutcome.Next(batch[0]);
                 if (totalWords is { } count)
                     await _planService.RefreshTotalWordsAsync(plan.Id, plan.Version, count, cancellationToken).ConfigureAwait(false);

@@ -39,7 +39,7 @@ public sealed partial class VocabularyLearningService
                     batch.QuestionIds.Add(question.Id);
                     await _questionRepository.AddRangeAsync([question], cancellationToken).ConfigureAwait(false);
                 }
-                await SaveDailyAsync(owner, true, cancellationToken).ConfigureAwait(false);
+                await SaveDailyAsync(owner, true, plan.StudentId, cancellationToken).ConfigureAwait(false);
                 return question is null ? ReviewBatchDone(batch) : VocabNextQuestionOutcome.Next(question, batch.Snapshot());
             }
             catch (VocabPlanDayConflictException) when (retry < 4) { _unitOfWork.DiscardChanges(); }
@@ -99,7 +99,7 @@ public sealed partial class VocabularyLearningService
         return null;
     }
 
-    private async Task<bool> RecordExtraReviewAsync(Guid planId, VocabIssuedQuestion question, DateTimeOffset answeredAt,
+    private async Task<bool> RecordExtraReviewAsync(Guid planId, VocabIssuedQuestion question, VocabAttempt attempt,
         CancellationToken cancellationToken)
     {
         var owner = await _planDayRepository.FindReviewQuestionDayAsync(planId, question.Id, cancellationToken).ConfigureAwait(false);
@@ -108,8 +108,12 @@ public sealed partial class VocabularyLearningService
         if (batch.CompletedAt is null && batch.QuestionIds[^1] == question.Id)
         {
             batch.Completed++;
-            if (batch.Completed == batch.Cards.Count) batch.CompletedAt = answeredAt;
-            await SaveDailyAsync(owner, true, cancellationToken).ConfigureAwait(false);
+            if (batch.Completed == batch.Cards.Count) batch.CompletedAt = attempt.AnsweredAt;
+            // The answer counts on the day it was given, even when the batch was started the day before.
+            if (_creditRepository is not null)
+                await _creditRepository.AddAsync(question.StudentId, attempt.LocalDate, question.WordKey,
+                    VocabDailyCreditSource.ExtraReview, attempt.AnsweredAt, cancellationToken).ConfigureAwait(false);
+            await SaveDailyAsync(owner, true, question.StudentId, cancellationToken).ConfigureAwait(false);
         }
         return true;
     }

@@ -94,7 +94,7 @@ public sealed partial class VocabularyLearningService
             try
             {
                 await _questionRepository.AddRangeAsync(questions, cancellationToken).ConfigureAwait(false);
-                await SaveDailyAsync(day, true, cancellationToken).ConfigureAwait(false);
+                await SaveDailyAsync(day, true, plan.StudentId, cancellationToken).ConfigureAwait(false);
                 var next = pending ?? questions.FirstOrDefault();
                 return next is null ? VocabNextQuestionOutcome.Done("extra-batch-completed", batch.Snapshot())
                     : VocabNextQuestionOutcome.Next(next, batch.Snapshot());
