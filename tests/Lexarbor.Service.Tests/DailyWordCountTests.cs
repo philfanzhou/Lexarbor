@@ -130,6 +130,72 @@ public sealed class DailyWordCountTests : IAsyncDisposable
         Assert.Equal(reviewed.Count, await learner.CreditedAsync());
     }
 
+    [Fact]
+    public async Task AnswersBeforeTodayIsPreparedLeaveTheCheckInToTheNextReadOfToday()
+    {
+        var learner = await LearnerAsync();
+        await learner.CreatePlanAsync(dailyNewWords: 2);
+        var practice = await learner.StartPracticeAsync(Guid.NewGuid());
+        await learner.AnswerPracticeAsync(practice, "p1", correct: true);
+        await learner.AnswerPracticeAsync(practice, "u1", correct: true);
+        // The answers prepare no day, so they never wait for the catalog.
+        Assert.Null(await learner.DayAsync());
+        Assert.Equal(2, await learner.CreditedAsync());
+        Assert.Equal((2, 2, true), Count(await learner.TodayAsync()));
+    }
+
+    [Fact]
+    public async Task AnExtraLearningBatchLeavesTodaysUnlearnedNewWordsInTheirGroup()
+    {
+        var learner = await LearnerAsync();
+        await learner.CreatePlanAsync(dailyNewWords: 2);
+        await learner.TodayAsync();
+        var practice = await learner.StartPracticeAsync(Guid.NewGuid());
+        await learner.AnswerPracticeAsync(practice, "p1", correct: true);
+        await learner.AnswerPracticeAsync(practice, "u1", correct: true);
+        Assert.Equal((2, 2, true), Count(await learner.TodayAsync()));
+
+        var group = (await learner.DayAsync())!.Tasks!.NewWords.Select(word => word.WordKey).ToHashSet();
+        Assert.NotEmpty(group);
+        var extra = await learner.NextExtraAsync();
+        Assert.Equal("question", extra.GetProperty("status").GetString());
+        Assert.DoesNotContain(extra.GetProperty("question").GetProperty("prompt").GetString()!, group);
+    }
+
+    [Fact]
+    public async Task AnExtraReviewBatchLeavesTodaysUnfinishedReviewCardsInTheirGroup()
+    {
+        var learner = await LearnerAsync();
+        await learner.CreatePlanAsync(dailyNewWords: 1);
+        while (!Count(await learner.TodayAsync()).CheckedIn) await learner.AnswerAsync(await learner.NextNewAsync());
+
+        // Move on until the learned word is due in today's review group.
+        VocabPlanDay? day = null;
+        for (var n = 0; n < 30 && day?.DueInScope.Count is null or 0; n++)
+        {
+            learner.NextDay();
+            await learner.TodayAsync();
+            day = await learner.DayAsync();
+        }
+        var open = day!.DueInScope.Select(key => key.WordKey).ToHashSet();
+        Assert.NotEmpty(open);
+
+        var practice = await learner.StartPracticeAsync(Guid.NewGuid());
+        foreach (var word in new[] { "p1", "u1", "u2" }) await learner.AnswerPracticeAsync(practice, word, correct: true);
+        Assert.True(Count(await learner.TodayAsync()).CheckedIn);
+
+        var batchId = Guid.NewGuid();
+        for (var next = await learner.NextExtraReviewAsync(batchId); next.GetProperty("status").GetString() == "question";
+             next = await learner.NextExtraReviewAsync(batchId))
+        {
+            Assert.DoesNotContain(next.GetProperty("question").GetProperty("prompt").GetString()!, open);
+            await learner.AnswerAsync(next);
+        }
+        var review = await learner.NextReviewAsync();
+        Assert.Equal("question", review.GetProperty("status").GetString());
+        Assert.Contains(review.GetProperty("question").GetProperty("prompt").GetString()!, open);
+    }
+
     private static (int Counted, int Target, bool CheckedIn) Count(JsonElement today)
     {
         var words = today.GetProperty("dailyWords");
@@ -225,6 +291,13 @@ public sealed class DailyWordCountTests : IAsyncDisposable
         {
             await using var db = Open();
             return await db.VocabDailyCredits.CountAsync(row => row.StudentId == student && row.LocalDate == Day, Ct);
+        }
+
+        public async Task<VocabPlanDay?> DayAsync()
+        {
+            await using var db = Open();
+            var plan = await db.VocabPlans.AsNoTracking().SingleAsync(row => row.StudentId == student, Ct);
+            return await new VocabPlanDayRepository(db).FindAsync(plan.Id, Day, Ct);
         }
 
         public async Task<DateTimeOffset?> CompletedAtAsync()

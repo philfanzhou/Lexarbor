@@ -24,7 +24,8 @@ public sealed partial class VocabularyLearningService
         words.UnionWith(FinishedWords(tasks.FillReviews, tasks.FillReviewed));
         words.UnionWith(FinishedWords(day.DueInScope, day.ReviewedInScope));
         words.UnionWith(credits);
-        return words.Count;
+        // Words learned before the day had its tasks are in NewWordsLearned but not in LearnedWords.
+        return words.Count + Math.Max(0, Math.Min(day.NewWordsLearned, tasks.NewRequired) - tasks.LearnedWords.Count);
 
         static IEnumerable<string> FinishedWords(IEnumerable<CardKey> required, IReadOnlyCollection<CardKey> completed) =>
             required.GroupBy(key => key.WordKey, StringComparer.Ordinal).Where(word => word.All(completed.Contains)).Select(word => word.Key);
@@ -35,7 +36,10 @@ public sealed partial class VocabularyLearningService
     /// groups still qualifies. Legacy days keep their original rule.
     /// </summary>
     private static bool IsDayComplete(VocabPlanDay day, IReadOnlyCollection<string> credits) => IsDayComplete(day) ||
-        day.Tasks is { LegacyDay: false } && DailyWordTarget(day) > 0 && DailyWordCount(day, credits) >= DailyWordTarget(day);
+        CountsCredits(day) && DailyWordCount(day, credits) >= DailyWordTarget(day);
+
+    /// <summary>Only a day with assigned words in the current task format can be checked in by its word count.</summary>
+    private static bool CountsCredits(VocabPlanDay day) => day.Tasks is { LegacyDay: false } && DailyWordTarget(day) > 0;
 
     private async Task<IReadOnlyCollection<string>> CreditsAsync(Guid studentId, DateOnly localDate, CancellationToken cancellationToken) =>
         _creditRepository is null ? []
@@ -117,7 +121,7 @@ public sealed partial class VocabularyLearningService
     private async Task SaveDailyAsync(VocabPlanDay day, bool exists, Guid studentId, CancellationToken cancellationToken)
     {
         day.UpdatedAt = DateTimeOffset.UtcNow;
-        if (day.CompletedAt is null && (IsDayComplete(day) || IsDayComplete(day,
+        if (day.CompletedAt is null && (IsDayComplete(day) || CountsCredits(day) && IsDayComplete(day,
                 await CreditsAsync(studentId, day.LocalDate, cancellationToken).ConfigureAwait(false))))
             day.CompletedAt = day.UpdatedAt;
         if (exists) await _planDayRepository.UpdateAsync(day, cancellationToken).ConfigureAwait(false);

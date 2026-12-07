@@ -1,6 +1,6 @@
 using Lexarbor.Learning.Database.Entities;
-using Lexarbor.Learning.Domain.Calendar;
 using Lexarbor.Learning.Database.Repositories;
+using Lexarbor.Learning.Domain.Calendar;
 using Lexarbor.Learning.Domain.Models;
 using Lexarbor.Learning.Domain.Services;
 using Lexarbor.Service;
@@ -85,7 +85,8 @@ public static class UnitPracticeEndpoints
         UnitPracticeRepository store, VocabularyLearningService learning, LearningCalendar calendar, TimeProvider clock,
         ILoggerFactory logs, CancellationToken ct) => Run(async () =>
     {
-        var today = calendar.Today(clock);
+        var answeredAt = clock.GetUtcNow();
+        var today = calendar.From(answeredAt);
         var credited = false;
         var response = await store.WithLearnerAsync(studentId, async session =>
         {
@@ -101,7 +102,7 @@ public static class UnitPracticeEndpoints
                 if (result is not { } graded) return Missing();
                 if (graded.CreditedWord is { } word)
                 {
-                    await learning.CreditUnitPracticeAsync(studentId, word, today, ct);
+                    await learning.CreditUnitPracticeAsync(studentId, word, today, answeredAt, ct);
                     credited = true;
                 }
                 return Ok(graded.Feedback);

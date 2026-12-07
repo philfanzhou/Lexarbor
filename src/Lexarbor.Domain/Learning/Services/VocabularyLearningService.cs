@@ -114,22 +114,29 @@ public sealed partial class VocabularyLearningService
     /// The credit is kept without an active plan, so a plan set up later the same day still counts it.
     /// Call <see cref="CompleteDayFromCreditsAsync"/> after the commit to check the day in.
     /// </summary>
-    public async Task CreditUnitPracticeAsync(Guid studentId, string wordKey, DateOnly localDate, CancellationToken cancellationToken = default)
+    public async Task CreditUnitPracticeAsync(Guid studentId, string wordKey, DateOnly localDate, DateTimeOffset answeredAt,
+        CancellationToken cancellationToken = default)
     {
         if (_creditRepository is null) return;
-        await _creditRepository.AddAsync(studentId, localDate, wordKey, VocabDailyCreditSource.UnitPractice, DateTimeOffset.UtcNow,
+        await _creditRepository.AddAsync(studentId, localDate, wordKey, VocabDailyCreditSource.UnitPractice, answeredAt,
             cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
-    /// Checks the day in once its word count reaches its target. Preparing a day that has not been read yet
-    /// can fail with the catalog; the credits stay recorded and the next read of today completes the day.
+    /// Checks the day in once its word count reaches its target. Only a day that already has its tasks is
+    /// checked, so this never calls the catalog; a day that has not been read yet is completed by the next
+    /// read of today, which counts the same credits.
     /// </summary>
     public async Task CompleteDayFromCreditsAsync(Guid studentId, DateOnly localDate, CancellationToken cancellationToken = default)
     {
         var plan = await _planRepository.FindActiveByStudentAsync(studentId, cancellationToken).ConfigureAwait(false);
-        if (plan is null) return;
-        var day = await GetOrCreateDayAsync(plan, localDate, cancellationToken).ConfigureAwait(false);
+        if (plan is not null) await CompleteDayFromCreditsAsync(plan.Id, studentId, localDate, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task CompleteDayFromCreditsAsync(Guid planId, Guid studentId, DateOnly localDate, CancellationToken cancellationToken)
+    {
+        var day = await _planDayRepository.FindAsync(planId, localDate, cancellationToken).ConfigureAwait(false);
+        if (day is null || !CountsCredits(day)) return;
         var credits = await CreditsAsync(studentId, localDate, cancellationToken).ConfigureAwait(false);
         await TryCompleteDayAsync(day, credits, cancellationToken).ConfigureAwait(false);
     }

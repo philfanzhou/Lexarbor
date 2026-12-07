@@ -1,5 +1,5 @@
 ALTER TABLE vocab_unit_practice_item ADD COLUMN word_key text;
-UPDATE vocab_unit_practice_item SET word_key = lower(btrim(word));
+UPDATE vocab_unit_practice_item SET word_key = lower(btrim(word, E' \t\n\r\f\013'));
 ALTER TABLE vocab_unit_practice_item ALTER COLUMN word_key SET NOT NULL;
 CREATE TABLE vocab_daily_credit (
     student_id uuid NOT NULL REFERENCES learner_identity(id) ON DELETE CASCADE,

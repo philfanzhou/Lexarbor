@@ -22,7 +22,9 @@ public sealed partial class VocabularyLearningService
             if (batch?.CompletedAt is not null) return ReviewBatchDone(batch);
 
             var now = DateTimeOffset.UtcNow;
-            var paused = await ReadPausedCardKeysAsync(plan.StudentId, cancellationToken).ConfigureAwait(false);
+            // Today's unfinished review-group cards stay in their group, so a card is not rated twice on one day.
+            var paused = (await ReadPausedCardKeysAsync(plan.StudentId, cancellationToken).ConfigureAwait(false))
+                .Union(OpenReviewCards(today)).ToHashSet();
             if (batch is null)
             {
                 batch = new VocabReviewBatch { Id = requestedId ?? Guid.NewGuid(), Target = plan.DailyNewWords * 2 };
@@ -45,6 +47,9 @@ public sealed partial class VocabularyLearningService
             catch (VocabPlanDayConflictException) when (retry < 4) { _unitOfWork.DiscardChanges(); }
         }
     }
+
+    private static IEnumerable<CardKey> OpenReviewCards(VocabPlanDay day) =>
+        day.DueInScope.Except(day.ReviewedInScope).Concat((day.Tasks?.FillReviews ?? []).Except(day.Tasks?.FillReviewed ?? []));
 
     private static VocabNextQuestionOutcome ReviewBatchDone(VocabReviewBatch batch) =>
         VocabNextQuestionOutcome.Done(batch.Completed == 0 ? "no-reviewable-words" : "extra-batch-completed", batch.Snapshot());
@@ -114,6 +119,8 @@ public sealed partial class VocabularyLearningService
                 await _creditRepository.AddAsync(question.StudentId, attempt.LocalDate, question.WordKey,
                     VocabDailyCreditSource.ExtraReview, attempt.AnsweredAt, cancellationToken).ConfigureAwait(false);
             await SaveDailyAsync(owner, true, question.StudentId, cancellationToken).ConfigureAwait(false);
+            if (attempt.LocalDate != owner.LocalDate)
+                await CompleteDayFromCreditsAsync(planId, question.StudentId, attempt.LocalDate, cancellationToken).ConfigureAwait(false);
         }
         return true;
     }
