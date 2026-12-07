@@ -1,5 +1,6 @@
 using Lexarbor.Learning.Database.Entities;
 using Lexarbor.Learning.Database.Repositories;
+using Lexarbor.Learning.Domain.Calendar;
 using Lexarbor.Learning.Domain.Models;
 using Lexarbor.Learning.Domain.Services;
 using Lexarbor.Service;
@@ -7,6 +8,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Npgsql;
 
 namespace Lexarbor.Learning.Service;
@@ -51,6 +53,7 @@ public static class UnitPracticeEndpoints
         var existing = await store.WithLearnerAsync(studentId, Existing, ct);
         if (existing is not null) return existing;
         var targets = new List<UnitPracticeTarget>();
+        var wordKeys = new List<string>();
         var seen = new HashSet<CardKey>();
         for (var page = 1; ; page++)
         {
@@ -58,7 +61,10 @@ public static class UnitPracticeEndpoints
             foreach (var e in entries.Items)
             {
                 if (e.Positions.Any(p => p.UnitId == unit) && seen.Add(new(e.NormalizedWord, e.MeaningKey)))
+                {
                     targets.Add(new(e.WordId, e.MeaningId, e.Word, e.Meaning, e.PartOfSpeech));
+                    wordKeys.Add(e.NormalizedWord);
+                }
             }
             if (page >= entries.TotalPage || entries.Items.Count == 0) break;
         }
@@ -68,27 +74,52 @@ public static class UnitPracticeEndpoints
         {
             var concurrent = await Existing(session);
             if (concurrent is not null) return concurrent;
-            var created = await store.ReplaceAsync(studentId, request.SessionId, book, unit, mode, targets, issued, ct);
+            var created = await store.ReplaceAsync(studentId, request.SessionId, book, unit, mode, targets, wordKeys, issued, ct);
             return Ok(await store.ProgressAsync(created, ct));
         }, ct);
     });
 
+    // A correct answer credits its word to today's word count in the grading transaction. Checking the
+    // day in follows the commit: when it fails, the credit is kept and the next read of today completes it.
     private static Task<IResult> Answer(Guid studentId, Guid sessionId, PracticeAnswer request,
-        UnitPracticeRepository store, CancellationToken ct) => Run(() => store.WithLearnerAsync(studentId, async session =>
+        UnitPracticeRepository store, VocabularyLearningService learning, LearningCalendar calendar, TimeProvider clock,
+        ILoggerFactory logs, CancellationToken ct) => Run(async () =>
     {
-        if (session?.SessionId != sessionId) return Missing();
-        var answer = new UnitPracticeAnswer(request.Answer, request.OptionId, request.Letters, request.Unknown);
-        var given = (answer.Text != null ? 1 : 0) + (answer.OptionId != null ? 1 : 0) + (answer.Letters != null ? 1 : 0) + (answer.Unknown ? 1 : 0);
-        if (request.QuestionId == Guid.Empty || given != 1 || (answer.Text != null && string.IsNullOrWhiteSpace(answer.Text))
-            || answer.OptionId == Guid.Empty || answer.Letters is { Count: 0 })
-            return AnswerInvalid();
-        try
+        var answeredAt = clock.GetUtcNow();
+        var today = calendar.From(answeredAt);
+        var credited = false;
+        var response = await store.WithLearnerAsync(studentId, async session =>
         {
-            var result = await store.AnswerAsync(sessionId, request.QuestionId, answer, ct);
-            return result is null ? Missing() : Ok(result);
+            if (session?.SessionId != sessionId) return Missing();
+            var answer = new UnitPracticeAnswer(request.Answer, request.OptionId, request.Letters, request.Unknown);
+            var given = (answer.Text != null ? 1 : 0) + (answer.OptionId != null ? 1 : 0) + (answer.Letters != null ? 1 : 0) + (answer.Unknown ? 1 : 0);
+            if (request.QuestionId == Guid.Empty || given != 1 || (answer.Text != null && string.IsNullOrWhiteSpace(answer.Text))
+                || answer.OptionId == Guid.Empty || answer.Letters is { Count: 0 })
+                return AnswerInvalid();
+            try
+            {
+                var result = await store.AnswerAsync(sessionId, request.QuestionId, answer, ct);
+                if (result is not { } graded) return Missing();
+                if (graded.CreditedWord is { } word)
+                {
+                    await learning.CreditUnitPracticeAsync(studentId, word, today, answeredAt, ct);
+                    credited = true;
+                }
+                return Ok(graded.Feedback);
+            }
+            catch (AnswerInvalidException) { return AnswerInvalid(); }
+        }, ct);
+        if (credited)
+        {
+            try { await learning.CompleteDayFromCreditsAsync(studentId, today, ct); }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                logs.CreateLogger(typeof(UnitPracticeEndpoints)).LogWarning(error,
+                    "Unit practice credit recorded; today's check-in waits for the next read of today.");
+            }
         }
-        catch (AnswerInvalidException) { return AnswerInvalid(); }
-    }, ct));
+        return response;
+    });
 
     // Generated retry questions come from the catalog outside the learner lock. The round is checked
     // again under the lock, so a device that started the same round first wins and others resume it.

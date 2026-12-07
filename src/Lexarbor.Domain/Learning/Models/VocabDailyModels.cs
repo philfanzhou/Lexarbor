@@ -163,7 +163,9 @@ public sealed record VocabTodaySnapshot(
     int? ExtraBatchSize = null,
     VocabExtraBatchSnapshot? ExtraBatch = null,
     int? ExtraReviewBatchSize = null,
-    VocabExtraBatchSnapshot? ExtraReviewBatch = null);
+    VocabExtraBatchSnapshot? ExtraReviewBatch = null,
+    int DailyWordsCounted = 0,
+    int DailyWordsTarget = 0);
 
 public sealed record VocabNextQuestionOutcome(
     VocabIssuedQuestion? Question,

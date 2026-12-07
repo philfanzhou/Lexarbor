@@ -35,6 +35,7 @@ public sealed partial class VocabularyLearningService
     private readonly VocabularyLearningOptions _options;
     private readonly ILogger<VocabularyLearningService>? _logger;
     private readonly IVocabularyNotebookSource? _notebookSource;
+    private readonly IVocabDailyCreditRepository? _creditRepository;
 
     public VocabularyLearningService(
         ILearnerDirectory studentRepository,
@@ -51,9 +52,11 @@ public sealed partial class VocabularyLearningService
         IUnitOfWork unitOfWork,
         IOptions<VocabularyLearningOptions> options,
         ILogger<VocabularyLearningService>? logger = null,
-        IVocabularyNotebookSource? notebookSource = null)
+        IVocabularyNotebookSource? notebookSource = null,
+        IVocabDailyCreditRepository? creditRepository = null)
     {
         _notebookSource = notebookSource;
+        _creditRepository = creditRepository;
         _studentRepository = studentRepository;
         _planRepository = planRepository;
         _planDayRepository = planDayRepository;
@@ -75,7 +78,8 @@ public sealed partial class VocabularyLearningService
         var plan = await RequireActivePlanAsync(studentId, cancellationToken).ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow;
         var day = await GetOrCreateDayAsync(plan, localDate, cancellationToken).ConfigureAwait(false);
-        await TryCompleteDayAsync(day, cancellationToken).ConfigureAwait(false);
+        var credits = await CreditsAsync(studentId, localDate, cancellationToken).ConfigureAwait(false);
+        await TryCompleteDayAsync(day, credits, cancellationToken).ConfigureAwait(false);
 
         var allDue = await _cardRepository.CountDueAsync(studentId, now, cancellationToken).ConfigureAwait(false);
         var teacherAdjustedAt = await _planService.GetTeacherAdjustedAtAsync(plan.Id, cancellationToken).ConfigureAwait(false);
@@ -101,7 +105,40 @@ public sealed partial class VocabularyLearningService
             day.Tasks is null ? 0 : VocabDailyTasks.WordCount(day.Tasks.FillReviews),
             day.Tasks is null ? 0 : VocabDailyTasks.CompletedWords(day.Tasks.FillReviews, day.Tasks.FillReviewed),
             plan.DailyNewWords,
-            extraBatch?.Snapshot(), plan.DailyNewWords * 2, reviewBatch);
+            extraBatch?.Snapshot(), plan.DailyNewWords * 2, reviewBatch,
+            DailyWordCount(day, credits), DailyWordTarget(day));
+    }
+
+    /// <summary>
+    /// Credits a word answered correctly in unit practice to the day's word count, in the caller's transaction.
+    /// The credit is kept without an active plan, so a plan set up later the same day still counts it.
+    /// Call <see cref="CompleteDayFromCreditsAsync"/> after the commit to check the day in.
+    /// </summary>
+    public async Task CreditUnitPracticeAsync(Guid studentId, string wordKey, DateOnly localDate, DateTimeOffset answeredAt,
+        CancellationToken cancellationToken = default)
+    {
+        if (_creditRepository is null) return;
+        await _creditRepository.AddAsync(studentId, localDate, wordKey, VocabDailyCreditSource.UnitPractice, answeredAt,
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Checks the day in once its word count reaches its target. Only a day that already has its tasks is
+    /// checked, so this never calls the catalog; a day that has not been read yet is completed by the next
+    /// read of today, which counts the same credits.
+    /// </summary>
+    public async Task CompleteDayFromCreditsAsync(Guid studentId, DateOnly localDate, CancellationToken cancellationToken = default)
+    {
+        var plan = await _planRepository.FindActiveByStudentAsync(studentId, cancellationToken).ConfigureAwait(false);
+        if (plan is not null) await CompleteDayFromCreditsAsync(plan.Id, studentId, localDate, cancellationToken).ConfigureAwait(false);
+    }
+
+    private async Task CompleteDayFromCreditsAsync(Guid planId, Guid studentId, DateOnly localDate, CancellationToken cancellationToken)
+    {
+        var day = await _planDayRepository.FindAsync(planId, localDate, cancellationToken).ConfigureAwait(false);
+        if (day is null || !CountsCredits(day)) return;
+        var credits = await CreditsAsync(studentId, localDate, cancellationToken).ConfigureAwait(false);
+        await TryCompleteDayAsync(day, credits, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<VocabNextQuestionOutcome> GetNextAsync(
@@ -302,22 +339,22 @@ public sealed partial class VocabularyLearningService
             if (!changed) return day;
             try
             {
-                await SaveDailyAsync(day, exists, cancellationToken).ConfigureAwait(false);
+                await SaveDailyAsync(day, exists, plan.StudentId, cancellationToken).ConfigureAwait(false);
                 return day;
             }
             catch (VocabPlanDayConflictException) when (retry < 4) { _unitOfWork.DiscardChanges(); }
         }
     }
 
-    private async Task TryCompleteDayAsync(VocabPlanDay day, CancellationToken cancellationToken)
+    private async Task TryCompleteDayAsync(VocabPlanDay day, IReadOnlyCollection<string> credits, CancellationToken cancellationToken)
     {
-        if (day.CompletedAt is not null || !IsDayComplete(day))
+        if (day.CompletedAt is not null || !IsDayComplete(day, credits))
         {
             return;
         }
 
         day.CompletedAt = DateTimeOffset.UtcNow;
-        await UpdateDayWithRetryAsync(day, cancellationToken).ConfigureAwait(false);
+        await UpdateDayWithRetryAsync(day, credits, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -370,7 +407,7 @@ public sealed partial class VocabularyLearningService
     private async Task ApplyDayProgressAsync(VocabIssuedQuestion question, VocabAttempt attempt, CancellationToken cancellationToken)
     {
         if (question.PlanId is not { } planId) return;
-        if (question.Kind == VocabQuestionKind.Review && await RecordExtraReviewAsync(planId, question, attempt.AnsweredAt, cancellationToken).ConfigureAwait(false)) return;
+        if (question.Kind == VocabQuestionKind.Review && await RecordExtraReviewAsync(planId, question, attempt, cancellationToken).ConfigureAwait(false)) return;
         var day = await _planDayRepository.FindAsync(planId, attempt.LocalDate, cancellationToken).ConfigureAwait(false);
         var exists = day is not null;
         var learning = question.Kind is VocabQuestionKind.New or VocabQuestionKind.Extra;
@@ -406,10 +443,10 @@ public sealed partial class VocabularyLearningService
                 tasks.FillReviewed.Add(key);
         }
 
-        await SaveDailyAsync(day, exists, cancellationToken).ConfigureAwait(false);
+        await SaveDailyAsync(day, exists, question.StudentId, cancellationToken).ConfigureAwait(false);
     }
 
-    private async Task UpdateDayWithRetryAsync(VocabPlanDay day, CancellationToken cancellationToken)
+    private async Task UpdateDayWithRetryAsync(VocabPlanDay day, IReadOnlyCollection<string> credits, CancellationToken cancellationToken)
     {
         for (var attemptIndex = 0; ; attemptIndex++)
         {
@@ -429,7 +466,7 @@ public sealed partial class VocabularyLearningService
                 }
 
                 fresh.ReviewedInScope = fresh.ReviewedInScope.Union(day.ReviewedInScope).ToList();
-                if (day.CompletedAt is not null && fresh.CompletedAt is null && IsDayComplete(fresh))
+                if (day.CompletedAt is not null && fresh.CompletedAt is null && IsDayComplete(fresh, credits))
                 {
                     fresh.CompletedAt = day.CompletedAt;
                 }

@@ -35,6 +35,7 @@ internal static class LearnerEndpoints
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IMemoryCardRepository, MemoryCardRepository>();
         services.AddScoped<IVocabCardLocationRepository, VocabCardLocationRepository>();
+        services.AddScoped<IVocabDailyCreditRepository, VocabDailyCreditRepository>();
         services.AddScoped<IMemoryReviewLogRepository, MemoryReviewLogRepository>();
         services.AddScoped<IVocabPlanRepository, VocabPlanRepository>();
         services.AddScoped<IVocabPlanChangeRepository, VocabPlanChangeRepository>();

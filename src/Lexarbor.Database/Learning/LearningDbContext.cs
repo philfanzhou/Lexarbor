@@ -12,6 +12,7 @@ public class LearningDbContext : DbContext
     public DbSet<ScreeningItem> ScreeningItems => Set<ScreeningItem>();
     public DbSet<UnitPracticeSession> UnitPracticeSessions => Set<UnitPracticeSession>();
     public DbSet<UnitPracticeItem> UnitPracticeItems => Set<UnitPracticeItem>();
+    public DbSet<VocabDailyCreditEntity> VocabDailyCredits => Set<VocabDailyCreditEntity>();
     public DbSet<MemoryCardEntity> MemoryCards => Set<MemoryCardEntity>();
     public DbSet<VocabCardLocationEntity> VocabCardLocations => Set<VocabCardLocationEntity>();
     public DbSet<MemoryReviewLogEntity> MemoryReviewLogs => Set<MemoryReviewLogEntity>();
@@ -72,6 +73,8 @@ public class LearningDbContext : DbContext
             .HasForeignKey(i => i.TaskId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<UnitPracticeSession>().HasOne<LearnerIdentity>().WithMany()
             .HasForeignKey(s => s.StudentId).OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<VocabDailyCreditEntity>().HasOne<LearnerIdentity>().WithMany()
+            .HasForeignKey(c => c.StudentId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<UnitPracticeItem>().HasOne<UnitPracticeSession>().WithMany()
             .HasForeignKey(i => i.SessionId).HasPrincipalKey(s => s.SessionId).OnDelete(DeleteBehavior.Cascade);
 

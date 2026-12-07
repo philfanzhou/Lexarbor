@@ -7,6 +7,12 @@
 
 Upgrade all services writing learner data before enabling `extra-review` in a client. A batch is stored in the existing plan-day JSON. An older writer can discard the review batch fields when it rewrites that day. Back up learner data before rolling back a writer after clients have started batches. See the [learner progress contract](../api/LearnerProgress.md#extra-review-after-check-in).
 
+## Daily word count storage
+
+Learner storage version 10 counts unit practice and extra review words toward the daily check-in. The first authorized learning request upgrades each caller's schema from version 9 in one transaction, like earlier versions. It creates the empty `vocab_daily_credit` table and adds a `word_key` column to `vocab_unit_practice_item`. Targets of sessions started before the upgrade get the lowercase, trimmed saved spelling as their key, so those sessions can be resumed and credited. Nothing else is rewritten: existing plan days, check-in dates and statistics stay as they are, and no earlier answer is credited.
+
+Back up the database before upgrading and run version 10 on all replicas. A host that supports only version 9 rejects version 10. To roll back, restore the matching pre-upgrade backup, or roll forward. Today's response gains `dailyWords`; clients that ignore it keep working. Include `vocab_daily_credit` in learner backups and transfers. Deleting a learner removes their credits. See [Daily word count and check-in](../api/LearnerProgress.md#daily-word-count-and-check-in).
+
 ## Book screening storage
 
 Book screening adds learner schema version 8 after the photo task upgrade. Version 9 preserves the selected task and adds pausing and switching. Deploy the version 9 host on all replicas before enabling screening clients. Tasks and their items are covered by the existing caller-schema backup and learner deletion lifecycle.

@@ -431,3 +431,19 @@ public sealed class VocabCardLocationRepository(LearningDbContext dbContext) : I
             RecordedAt = location.RecordedAt,
         }, cancellationToken).AsTask();
 }
+
+public sealed class VocabDailyCreditRepository(LearningDbContext dbContext) : IVocabDailyCreditRepository
+{
+    public Task AddAsync(Guid studentId, DateOnly localDate, string wordKey, VocabDailyCreditSource source, DateTimeOffset creditedAt,
+        CancellationToken cancellationToken = default) =>
+        dbContext.Database.ExecuteSqlAsync($"""
+            INSERT INTO vocab_daily_credit (student_id, local_date, word_key, source, credited_at)
+            VALUES ({studentId}, {localDate}, {wordKey}, {(short)source}, {creditedAt})
+            ON CONFLICT DO NOTHING
+            """, cancellationToken);
+
+    public async Task<IReadOnlyList<string>> ListWordsAsync(Guid studentId, DateOnly localDate, CancellationToken cancellationToken = default) =>
+        await dbContext.VocabDailyCredits.AsNoTracking()
+            .Where(row => row.StudentId == studentId && row.LocalDate == localDate)
+            .Select(row => row.WordKey).ToListAsync(cancellationToken).ConfigureAwait(false);
+}

@@ -51,8 +51,12 @@ public sealed partial class VocabularyLearningService
                 var held = await _questionRepository.FindPendingNewWordKeysAsync(plan.StudentId,
                     words.Select(word => word.Key).ToList(), DateTimeOffset.UtcNow, plan.Id, cancellationToken).ConfigureAwait(false);
                 // Words in today's review groups wait for another day, so a word is never reviewed and learned as new on one day.
+                // Today's unlearned new words stay in the learning group: a day checked in by its word count can still have them.
                 var reviewedToday = reviewKeys.Select(key => key.WordKey).ToHashSet(StringComparer.Ordinal);
-                var selected = SelectNewWords(words.Where(word => !held.Contains(word.Key) && !reviewedToday.Contains(word.Key)).ToList(),
+                var openToday = (today.Tasks?.NewWords ?? []).Select(word => word.WordKey)
+                    .Except(today.Tasks?.LearnedWords ?? [], StringComparer.Ordinal).ToHashSet(StringComparer.Ordinal);
+                var selected = SelectNewWords(words.Where(word => !held.Contains(word.Key) && !reviewedToday.Contains(word.Key)
+                    && !openToday.Contains(word.Key)).ToList(),
                     plan.DailyNewWords, plan.DailyNewWords);
                 batch = new VocabExtraBatch
                 {
@@ -94,7 +98,7 @@ public sealed partial class VocabularyLearningService
             try
             {
                 await _questionRepository.AddRangeAsync(questions, cancellationToken).ConfigureAwait(false);
-                await SaveDailyAsync(day, true, cancellationToken).ConfigureAwait(false);
+                await SaveDailyAsync(day, true, plan.StudentId, cancellationToken).ConfigureAwait(false);
                 var next = pending ?? questions.FirstOrDefault();
                 return next is null ? VocabNextQuestionOutcome.Done("extra-batch-completed", batch.Snapshot())
                     : VocabNextQuestionOutcome.Next(next, batch.Snapshot());

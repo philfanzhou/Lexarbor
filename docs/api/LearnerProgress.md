@@ -95,11 +95,26 @@ To confirm a matched entry, send `{}`. To choose a catalog meaning, send `{"mean
 
 Repeating an entry write on an open task returns its previously saved notebook item ID. The final successful entry write deletes the task in the same database transaction. Subsequent task requests return 404, including retries after a lost final response. The notebook membership endpoint can confirm an addition after such a disconnect. Wrong-state operations return 409. The synchronous `POST /photo` preview remains available.
 
+## Daily word count and check-in
+
+Today's response includes `dailyWords` with `counted` and `target`. The target is the number of words assigned to the day across both groups, normally twice the plan's per-group count. The count is the number of distinct words credited on that learning day from these sources:
+
+- finished words of the day's learning and review groups;
+- new words learned that day, including extra learning batches;
+- words answered in an extra review batch;
+- unit practice words answered correctly, on the first pass or in a retry round.
+
+A word counts once per day, whatever its sources. The count is not capped and can exceed the target. A day with assigned words is checked in once its count reaches the target. Finishing both groups still checks it in. After the check-in, unfinished words of the two groups remain available through `new` and `review` and still count. Extra batches skip them: an extra learning batch does not select today's unlearned new words, and an extra review batch does not ask today's unfinished review-group cards, so no card is rated twice on one day. A day with no assigned words and a learner without an active plan are never checked in. A check-in is never withdrawn.
+
+Unit practice and extra review credits are stored per learner, learning day and word in `vocab_daily_credit`, apart from the session or batch. Replacing a unit practice session keeps the day's credits, and a learner without an active plan still earns them, so a plan set up later that day counts them. The unit practice answer checks the day in after its transaction commits, using only a day whose tasks were already prepared, so the answer never waits for the catalog. When today has not been read yet or that step fails, the credit stays recorded and the next read of today completes the day. An extra review answer given after midnight in a batch from the previous day credits the new day and checks it in.
+
+Days on legacy rows keep their original rule and report their group counts. Credits are not backfilled for answers given before learner storage version 10.
+
 ## Extra review after check-in
 
 After completing the daily assignment, post `{"mode":"extra-review","extraBatchId":"<uuid>"}` to the learner's `/questions/next` route. The target is twice the plan's per-group count when the batch starts. A 25+25 assignment allows another 50 distinct learned words. Due cards are first, followed by the earliest scheduled cards. Paused cards, incomplete new words and unavailable locations are skipped. A short batch reports its actual word count.
 
-Today advertises `extraReviewBatchSize` and the current or latest `extraReviewBatch`. Issuance returns a Review question plus `extraBatch` with `id`, `target`, `required`, `completed` and `completedAt`. Each first answer updates the card and counts one word towards the batch. The daily assignment and check-in stay independent. Reuse the batch ID for every subsequent question and retry. Across devices, a second ID resumes the active batch. After completion the same ID returns `extra-batch-completed`; use a fresh ID to start another. With no eligible words the result is `no-reviewable-words` and zero required. An open batch can resume after the next day's check-in. Existing `extra` new-word batches have separate IDs and progress. Both collections are stored in the existing plan-day JSON.
+Today advertises `extraReviewBatchSize` and the current or latest `extraReviewBatch`. Issuance returns a Review question plus `extraBatch` with `id`, `target`, `required`, `completed` and `completedAt`. Each first answer updates the card, counts one word towards the batch and adds the word to the daily word count of the day it was answered. The daily assignment stays unchanged. Reuse the batch ID for every subsequent question and retry. Across devices, a second ID resumes the active batch. After completion the same ID returns `extra-batch-completed`; use a fresh ID to start another. With no eligible words the result is `no-reviewable-words` and zero required. An open batch can resume after the next day's check-in. Existing `extra` new-word batches have separate IDs and progress. Both collections are stored in the existing plan-day JSON.
 
 ## Review locations
 
@@ -120,7 +135,7 @@ Populate the book picker with `GET /api/vocabulary-books/unit-practice` using a 
 | `POST /{sessionId}/answers` | `questionId` and exactly one of `answer` (the full English spelling), `optionId`, `letters` or `unknown: true`, matching the question type | Returns `questionId`, `correct`, the target word and meaning, and `correctOptionId` for a choice. The first submission for a question wins. |
 | `PUT /{sessionId}/rounds/{round}` | No body | Starts the next round of outstanding mistakes. Round numbers start at 2 for the first retry. Repeating the current retry round resumes it. |
 
-The start request snapshots distinct word and meaning pairs from the selected unit, including previously learned words. A catalog error or empty unit leaves the current session intact. Reading and answering an existing session work during catalog outages. Practice answers have their own question IDs and never enter daily tasks, check-ins, FSRS scheduling or review logs.
+The start request snapshots distinct word and meaning pairs from the selected unit, including previously learned words. A catalog error or empty unit leaves the current session intact. Reading and answering an existing session work during catalog outages. Practice answers have their own question IDs and never enter daily tasks, FSRS scheduling or review logs. A correct answer adds its word to the [daily word count](#daily-word-count-and-check-in), which can check the day in.
 
 For example, a start request can send:
 

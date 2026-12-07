@@ -44,7 +44,8 @@ public sealed class UnitPracticeRepository(LearningDbContext db) : ITaskQuestion
     }
 
     public async Task<UnitPracticeSession> ReplaceAsync(Guid studentId, Guid sessionId, string bookId, string unitId,
-        UnitPracticeMode mode, IReadOnlyList<UnitPracticeTarget> targets, IReadOnlyList<UnitPracticeIssued?> questions, CancellationToken ct)
+        UnitPracticeMode mode, IReadOnlyList<UnitPracticeTarget> targets, IReadOnlyList<string> wordKeys,
+        IReadOnlyList<UnitPracticeIssued?> questions, CancellationToken ct)
     {
         await db.UnitPracticeSessions.Where(s => s.StudentId == studentId).ExecuteDeleteAsync(ct);
         var session = new UnitPracticeSession
@@ -65,6 +66,7 @@ public sealed class UnitPracticeRepository(LearningDbContext db) : ITaskQuestion
             WordId = target.WordId,
             MeaningId = target.MeaningId,
             Word = target.Word,
+            WordKey = wordKeys[index],
             Meaning = target.Meaning,
             PartOfSpeech = target.PartOfSpeech,
             SpellingHint = hints.GetValueOrDefault(target.MeaningId),
@@ -106,8 +108,12 @@ public sealed class UnitPracticeRepository(LearningDbContext db) : ITaskQuestion
             round == 1 ? count.Total : count.RetryTotal, round == 1 ? count.Answered : count.RetryAnswered, next, mistakes);
     }
 
-    /// <summary>Null when the question is unknown; throws AnswerInvalidException when the answer does not suit it.</summary>
-    public async Task<UnitPracticeFeedback?> AnswerAsync(Guid sessionId, Guid questionId, UnitPracticeAnswer answer, CancellationToken ct)
+    /// <summary>
+    /// Null when the question is unknown; throws AnswerInvalidException when the answer does not suit it.
+    /// CreditedWord is the word key when this request first graded the question correct; a replay credits nothing.
+    /// </summary>
+    public async Task<(UnitPracticeFeedback Feedback, string? CreditedWord)?> AnswerAsync(Guid sessionId, Guid questionId,
+        UnitPracticeAnswer answer, CancellationToken ct)
     {
         var item = await db.UnitPracticeItems.SingleOrDefaultAsync(i => i.SessionId == sessionId
             && (i.FirstQuestionId == questionId || i.RetryQuestionId == questionId), ct);
@@ -115,12 +121,13 @@ public sealed class UnitPracticeRepository(LearningDbContext db) : ITaskQuestion
         var first = item.FirstQuestionId == questionId;
         var issued = Deserialize(first ? item.FirstQuestion : item.RetryQuestion);
         var correct = UnitPracticeGrading.Judge(issued, item.Word, answer) ?? throw new AnswerInvalidException();
+        var graded = (first ? item.FirstCorrect : item.RetryCorrect) is null;
         bool result;
         if (first) result = item.FirstCorrect ??= correct;
         else result = item.RetryCorrect ??= correct;
         await db.SaveChangesAsync(ct);
-        return new(questionId, result, new(item.WordId, item.MeaningId, item.Word, item.Meaning, item.PartOfSpeech),
-            issued?.Options?.Single(option => option.IsCorrect).OptionId);
+        return (new(questionId, result, new(item.WordId, item.MeaningId, item.Word, item.Meaning, item.PartOfSpeech),
+            issued?.Options?.Single(option => option.IsCorrect).OptionId), graded && result ? item.WordKey : null);
     }
 
     /// <summary>
