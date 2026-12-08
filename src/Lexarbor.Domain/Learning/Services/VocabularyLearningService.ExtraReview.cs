@@ -104,11 +104,11 @@ public sealed partial class VocabularyLearningService
         return null;
     }
 
-    private async Task<bool> RecordExtraReviewAsync(Guid planId, VocabIssuedQuestion question, VocabAttempt attempt,
+    private async Task<VocabExtraBatchSnapshot?> RecordExtraReviewAsync(Guid planId, VocabIssuedQuestion question, VocabAttempt attempt,
         CancellationToken cancellationToken)
     {
         var owner = await _planDayRepository.FindReviewQuestionDayAsync(planId, question.Id, cancellationToken).ConfigureAwait(false);
-        if (owner is null) return false;
+        if (owner is null) return null;
         var batch = owner.Tasks!.ExtraReviewBatches.Single(b => b.QuestionIds.Contains(question.Id));
         if (batch.CompletedAt is null && batch.QuestionIds[^1] == question.Id)
         {
@@ -122,6 +122,6 @@ public sealed partial class VocabularyLearningService
             if (attempt.LocalDate != owner.LocalDate)
                 await CompleteDayFromCreditsAsync(planId, question.StudentId, attempt.LocalDate, cancellationToken).ConfigureAwait(false);
         }
-        return true;
+        return batch.Snapshot();
     }
 }

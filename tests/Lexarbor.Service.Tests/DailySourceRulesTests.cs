@@ -160,8 +160,12 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
             var question = next.GetProperty("question");
             Assert.Equal("Review", question.GetProperty("kind").GetString());
             Assert.True(prompts.Add(question.GetProperty("prompt").GetString()!));
-            await learner.AnswerAsync(next);
-            if (n == 0) await learner.AnswerAsync(next);
+            var progress = (await learner.AnswerAsync(next)).GetProperty("extraBatch");
+            Assert.Equal(batchId, progress.GetProperty("id").GetGuid());
+            Assert.Equal(n + 1, progress.GetProperty("completed").GetInt32());
+            Assert.Equal(n + 1 == required, progress.GetProperty("completedAt").ValueKind == JsonValueKind.String);
+            if (n == 0)
+                Assert.Equal(progress.GetRawText(), (await learner.AnswerAsync(next)).GetProperty("extraBatch").GetRawText());
         }
         var done = await learner.NextExtraReviewAsync(batchId);
         Assert.Equal("extra-batch-completed", done.GetProperty("reason").GetString());
@@ -171,6 +175,10 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
         Assert.Equal(before.GetProperty("completedAt").GetString(), after.GetProperty("completedAt").GetString());
         Assert.Equal(required, after.GetProperty("extraReviewBatch").GetProperty("completed").GetInt32());
         Assert.Equal(0, (await learner.NextExtraReviewAsync(Guid.NewGuid())).GetProperty("extraBatch").GetProperty("completed").GetInt32());
+        var replay = (await learner.AnswerAsync(first)).GetProperty("extraBatch");
+        Assert.Equal(batchId, replay.GetProperty("id").GetGuid());
+        Assert.Equal(required, replay.GetProperty("completed").GetInt32());
+        Assert.Equal(JsonValueKind.String, replay.GetProperty("completedAt").ValueKind);
     }
 
     [Fact]
@@ -391,11 +399,11 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
 
         public Task<JsonElement> NextExtraAsync() => NextAsync("extra");
 
-        public async Task AnswerAsync(JsonElement next)
+        public async Task<JsonElement> AnswerAsync(JsonElement next)
         {
             var question = next.GetProperty("question");
             var option = question.GetProperty("options").EnumerateArray().First().GetProperty("optionId").GetGuid();
-            await Data(await client.PostAsJsonAsync($"/learning/v1/api/vocabulary/questions/{question.GetProperty("id").GetGuid()}/answer",
+            return await Data(await client.PostAsJsonAsync($"/learning/v1/api/vocabulary/questions/{question.GetProperty("id").GetGuid()}/answer",
                 new { studentId = student, optionId = option, elapsedMs = 800, localDate = Today, tzOffsetMinutes = 0 }, Ct));
         }
 

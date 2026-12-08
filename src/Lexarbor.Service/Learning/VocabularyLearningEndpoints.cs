@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Lexarbor.Learning.Domain.Calendar;
 using Lexarbor.Learning.Domain.Models;
 using Lexarbor.Learning.Domain.Services;
@@ -373,24 +374,12 @@ public static class VocabularyLearningEndpoints
     private static object ToOptionsDto(VocabIssuedQuestion question) =>
         question.Options.Select(option => new { optionId = option.OptionId, text = option.Text }).ToList();
 
-    private static object ToDto(VocabAnswerResult result) => result.CorrectWord is not null
-        ? new
-        {
-            questionId = result.QuestionId,
-            result = result.Result.ToString(),
-            correctOptionId = result.CorrectOptionId,
-            correctWord = result.CorrectWord,
-            rating = result.Rating.ToString(),
-            dueAt = result.DueAt,
-        }
-        : new
-        {
-            questionId = result.QuestionId,
-            result = result.Result.ToString(),
-            correctOptionId = result.CorrectOptionId,
-            rating = result.Rating.ToString(),
-            dueAt = result.DueAt,
-        };
+    private sealed record AnswerDto(Guid QuestionId, string Result, Guid? CorrectOptionId, string Rating, DateTimeOffset DueAt,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CorrectWord,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] VocabExtraBatchSnapshot? ExtraBatch);
+
+    private static AnswerDto ToDto(VocabAnswerResult result) => new(result.QuestionId, result.Result.ToString(),
+        result.CorrectOptionId, result.Rating.ToString(), result.DueAt, result.CorrectWord, result.ExtraBatch);
 
     private static IResult MapDomainError(Exception error)
     {

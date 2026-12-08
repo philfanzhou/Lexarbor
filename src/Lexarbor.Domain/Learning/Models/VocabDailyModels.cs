@@ -183,6 +183,7 @@ public sealed record VocabAnswerResult(
     Guid? CorrectOptionId,
     ReviewRating Rating,
     DateTimeOffset DueAt,
-    string? CorrectWord = null);
+    string? CorrectWord = null,
+    VocabExtraBatchSnapshot? ExtraBatch = null);
 
 public sealed record VocabFreeReviewSnapshot(Guid StudentId, DateOnly LocalDate, int AllDue);
