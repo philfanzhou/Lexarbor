@@ -175,6 +175,10 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
         Assert.Equal(before.GetProperty("completedAt").GetString(), after.GetProperty("completedAt").GetString());
         Assert.Equal(required, after.GetProperty("extraReviewBatch").GetProperty("completed").GetInt32());
         Assert.Equal(0, (await learner.NextExtraReviewAsync(Guid.NewGuid())).GetProperty("extraBatch").GetProperty("completed").GetInt32());
+        var replay = (await learner.AnswerAsync(first)).GetProperty("extraBatch");
+        Assert.Equal(batchId, replay.GetProperty("id").GetGuid());
+        Assert.Equal(required, replay.GetProperty("completed").GetInt32());
+        Assert.Equal(JsonValueKind.String, replay.GetProperty("completedAt").ValueKind);
     }
 
     [Fact]
