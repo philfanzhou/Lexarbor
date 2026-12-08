@@ -281,9 +281,9 @@ public sealed partial class VocabularyLearningService
                             question.Source, question.Id, now), cancellationToken).ConfigureAwait(false);
                         await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                     }
-                    await ApplyDayProgressAsync(question, attempt, cancellationToken).ConfigureAwait(false);
+                    var batch = await ApplyDayProgressAsync(question, attempt, cancellationToken).ConfigureAwait(false);
                     return new VocabAnswerResult(question.Id, result, question.CorrectOptionId, rating, card.DueAt,
-                        fillLetters ? question.AnswerWord : null);
+                        fillLetters ? question.AnswerWord : null, batch);
                 }, cancellationToken).ConfigureAwait(false);
             }
             catch (VocabAttemptDuplicateException)
@@ -404,10 +404,14 @@ public sealed partial class VocabularyLearningService
         }
     }
 
-    private async Task ApplyDayProgressAsync(VocabIssuedQuestion question, VocabAttempt attempt, CancellationToken cancellationToken)
+    private async Task<VocabExtraBatchSnapshot?> ApplyDayProgressAsync(VocabIssuedQuestion question, VocabAttempt attempt, CancellationToken cancellationToken)
     {
-        if (question.PlanId is not { } planId) return;
-        if (question.Kind == VocabQuestionKind.Review && await RecordExtraReviewAsync(planId, question, attempt, cancellationToken).ConfigureAwait(false)) return;
+        if (question.PlanId is not { } planId) return null;
+        if (question.Kind == VocabQuestionKind.Review)
+        {
+            var batch = await RecordExtraReviewAsync(planId, question, attempt, cancellationToken).ConfigureAwait(false);
+            if (batch is not null) return batch;
+        }
         var day = await _planDayRepository.FindAsync(planId, attempt.LocalDate, cancellationToken).ConfigureAwait(false);
         var exists = day is not null;
         var learning = question.Kind is VocabQuestionKind.New or VocabQuestionKind.Extra;
@@ -420,7 +424,7 @@ public sealed partial class VocabularyLearningService
                     cancellationToken, learning ? question.WordKey : null).ConfigureAwait(false);
             }
         }
-        if (day is null) return;
+        if (day is null) return null;
 
         if (learning)
         {
@@ -444,6 +448,7 @@ public sealed partial class VocabularyLearningService
         }
 
         await SaveDailyAsync(day, exists, question.StudentId, cancellationToken).ConfigureAwait(false);
+        return null;
     }
 
     private async Task UpdateDayWithRetryAsync(VocabPlanDay day, IReadOnlyCollection<string> credits, CancellationToken cancellationToken)
@@ -918,7 +923,11 @@ public sealed partial class VocabularyLearningService
         var first = await _attemptRepository.FindByQuestionIdAsync(question.Id, cancellationToken).ConfigureAwait(false)
             ?? throw new VocabQuestionNotFoundException(question.Id);
         var card = await _cardRepository.FindAsync(question.StudentId, question.WordKey, question.MeaningKey, cancellationToken).ConfigureAwait(false);
+        var owner = question.Kind == VocabQuestionKind.Review && question.PlanId is { } planId
+            ? await _planDayRepository.FindReviewQuestionDayAsync(planId, question.Id, cancellationToken).ConfigureAwait(false)
+            : null;
+        var batch = owner?.Tasks?.ExtraReviewBatches.Single(b => b.QuestionIds.Contains(question.Id));
         return new VocabAnswerResult(question.Id, first.Result, question.CorrectOptionId, first.Rating, card?.DueAt ?? first.AnsweredAt,
-            question.Direction.IsSpelling() ? question.AnswerWord : null);
+            question.Direction.IsSpelling() ? question.AnswerWord : null, batch?.Snapshot());
     }
 }
