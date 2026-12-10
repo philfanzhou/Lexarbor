@@ -80,3 +80,19 @@ export function resolveVocabularyHeader(
 
   return { mapping }
 }
+
+/**
+ * Lays one record's source columns out in the canonical order, by the mapping
+ * a header resolved to: each source column goes to the canonical index it was
+ * mapped to, and a source column the header ignored is left out. A value is
+ * trimmed, and a source column the record has no value for reads as empty.
+ */
+export function toCanonicalColumns(mapping: VocabularyHeaderMapping, fields: string[]): string[] {
+  const columns: string[] = VOCABULARY_COLUMNS.map(() => '')
+  mapping.forEach((canonical, index) => {
+    if (canonical >= 0) {
+      columns[canonical] = (fields[index] ?? '').trim()
+    }
+  })
+  return columns
+}
