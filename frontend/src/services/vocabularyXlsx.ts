@@ -1,4 +1,4 @@
-import { resolveVocabularyHeader, VOCABULARY_COLUMNS } from './vocabularyHeader'
+import { resolveVocabularyHeader, toCanonicalColumns } from './vocabularyHeader'
 import { toPreviewRow } from './vocabularyRow'
 import type { VocabularyPreviewRow } from './vocabularyRow'
 
@@ -85,12 +85,7 @@ function parseVocabularySheet(cells: string[][], sheetName: string, sheetCount: 
   }
 
   const rows = data.map((record) => {
-    const columns: string[] = VOCABULARY_COLUMNS.map(() => '')
-    resolved.mapping.forEach((canonical, index) => {
-      if (canonical >= 0) {
-        columns[canonical] = (record.fields[index] ?? '').trim()
-      }
-    })
+    const columns = toCanonicalColumns(resolved.mapping, record.fields)
     return toPreviewRow(record.row, columns)
   })
 
