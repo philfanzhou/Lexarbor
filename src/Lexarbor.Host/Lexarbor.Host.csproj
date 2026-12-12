@@ -14,6 +14,9 @@
          handler ships as this package in .NET 10 (outside the shared framework, like JwtBearer);
          the SignaCore client package is no longer referenced. -->
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" />
+    <!-- Pinned forward past the vulnerable 10.0.2 that Microsoft.IdentityModel.Tokens asks for;
+         the version comes from Directory.Packages.props. -->
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
