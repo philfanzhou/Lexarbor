@@ -86,7 +86,7 @@ public sealed class VocabularyRelationService(IVocabularyRelationRepository repo
         {
             try { return Normalize(input); }
             catch (DomainValidationException error)
-            { throw new DomainValidationException($"Relation at index {index}: {error.Message}"); }
+            { throw new DomainValidationException(IndexedMessage(index, error)); }
         }).ToArray();
         cancellationToken.ThrowIfCancellationRequested();
         var endpoints = normalized.SelectMany(input => new[] { input.SourceWordId, input.TargetWordId }).ToArray();
@@ -105,11 +105,11 @@ public sealed class VocabularyRelationService(IVocabularyRelationRepository repo
                     if (result.Created) created++;
                 }
                 catch (ResourceNotFoundException error)
-                { throw new ResourceNotFoundException($"Relation at index {index}: {error.Message}"); }
+                { throw new ResourceNotFoundException(IndexedMessage(index, error)); }
                 catch (ConflictException error)
-                { throw new ConflictException($"Relation at index {index}: {error.Message}"); }
+                { throw new ConflictException(IndexedMessage(index, error)); }
                 catch (DomainValidationException error)
-                { throw new DomainValidationException($"Relation at index {index}: {error.Message}"); }
+                { throw new DomainValidationException(IndexedMessage(index, error)); }
             }
             return new VocabularyRelationBatchResult(items, created, items.Count - created);
         });
@@ -228,6 +228,8 @@ public sealed class VocabularyRelationService(IVocabularyRelationRepository repo
             UsageNote = note
         };
     }
+
+    private static string IndexedMessage(int index, Exception error) => $"Relation at index {index}: {error.Message}";
 
     private static bool ValidMeaningId(string? value) => !string.IsNullOrWhiteSpace(value) && !value.Contains('\0') && value == value.Trim();
 
