@@ -15,6 +15,16 @@ namespace Lexarbor.Service;
 public sealed record AudioUploadHttpSettings(bool Enabled, long MaxBytes, int TimeoutSeconds);
 public static class AudioUploadEndpoints
 {
+    private const long MultipartOverheadBytes = 64 * 1024;
+    private const int MaxBoundaryLength = 128;
+    private const int MaxPartHeaderCount = 8;
+    private const int MaxPartHeaderBytes = 8192;
+    private const int MaxMultipartSections = 5;
+    private const int MaxFieldBytes = 512;
+    private const int DrainBufferBytes = 4096;
+    private const int CopyBufferBytes = 8192;
+    private const int MaxMetadataValueLength = 128;
+
     public static void MapAudioUpload(this IEndpointRouteBuilder app)
     {
         app.MapPut("/admin/vocabulary/{wordId}/audio/{locale}", HandleAsync)
@@ -65,15 +75,15 @@ public static class AudioUploadEndpoints
         AudioLocale locale, long maxBytes, CancellationToken token)
     {
         var request = context.Request;
-        var bodyLimit = maxBytes + 64 * 1024;
+        var bodyLimit = maxBytes + MultipartOverheadBytes;
         if (request.ContentLength > bodyLimit) throw new UploadInputException(413, "Audio upload is too large.");
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } feature) feature.MaxRequestBodySize = bodyLimit;
         if (!MediaTypeHeaderValue.TryParse(request.ContentType, out var type) || type.MediaType != "multipart/form-data")
             throw new UploadInputException(400, "Audio multipart body is invalid.");
         var boundary = HeaderUtilities.RemoveQuotes(type.Boundary).Value;
-        if (string.IsNullOrEmpty(boundary) || boundary.Length > 128) throw new UploadInputException(400, "Audio multipart body is invalid.");
+        if (string.IsNullOrEmpty(boundary) || boundary.Length > MaxBoundaryLength) throw new UploadInputException(400, "Audio multipart body is invalid.");
         var input = new LimitedReadStream(request.Body, bodyLimit);
-        var reader = new MultipartReader(boundary, input) { HeadersCountLimit = 8, HeadersLengthLimit = 8192, BodyLengthLimit = bodyLimit };
+        var reader = new MultipartReader(boundary, input) { HeadersCountLimit = MaxPartHeaderCount, HeadersLengthLimit = MaxPartHeaderBytes, BodyLengthLimit = bodyLimit };
         var fields = new Dictionary<string, string>(StringComparer.Ordinal);
         byte[]? file = null;
         var sections = 0;
@@ -81,7 +91,7 @@ public static class AudioUploadEndpoints
         {
             while (await reader.ReadNextSectionAsync(token) is { } section)
             {
-                if (++sections > 5 || !ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition)
+                if (++sections > MaxMultipartSections || !ContentDispositionHeaderValue.TryParse(section.ContentDisposition, out var disposition)
                     || disposition.DispositionType != "form-data") throw new UploadInputException(400, "Audio multipart body is invalid.");
                 var name = HeaderUtilities.RemoveQuotes(disposition.Name).Value;
                 var isFile = disposition.FileName.HasValue || disposition.FileNameStar.HasValue;
@@ -94,7 +104,7 @@ public static class AudioUploadEndpoints
                 {
                     if (name is not ("sourceRevision" or "expectedAssetId" or "producer" or "voice") || fields.ContainsKey(name))
                         throw new UploadInputException(400, "Audio multipart fields are invalid.");
-                    var bytes = await ReadSectionAsync(section.Body, 512, token);
+                    var bytes = await ReadSectionAsync(section.Body, MaxFieldBytes, token);
                     try { fields.Add(name, new UTF8Encoding(false, true).GetString(bytes)); }
                     catch (DecoderFallbackException) { throw new UploadInputException(400, "Audio multipart fields are invalid."); }
                 }
@@ -104,23 +114,23 @@ public static class AudioUploadEndpoints
         {
             // MultipartReader can reject a long epilogue before exposing its final boundary.
             // Finish only the already bounded raw stream to classify excess overhead safely.
-            var drain = new byte[4096];
+            var drain = new byte[DrainBufferBytes];
             while (await input.ReadAsync(drain.AsMemory(), token) != 0) { }
-            if (file != null && input.BytesRead - file.LongLength > 64 * 1024)
+            if (file != null && input.BytesRead - file.LongLength > MultipartOverheadBytes)
                 throw new UploadInputException(413, "Audio upload is too large.");
             throw;
         }
         // Count the epilogue too, including bodies sent without Content-Length.
-        var remainder = new byte[4096];
+        var remainder = new byte[DrainBufferBytes];
         while (await input.ReadAsync(remainder.AsMemory(), token) != 0) { }
         if (file == null) throw new UploadInputException(400, "Exactly one audio file is required.");
-        if (input.BytesRead - file.LongLength > 64 * 1024) throw new UploadInputException(413, "Audio upload is too large.");
+        if (input.BytesRead - file.LongLength > MultipartOverheadBytes) throw new UploadInputException(413, "Audio upload is too large.");
         if (!fields.TryGetValue("sourceRevision", out var revision) || !Regex.IsMatch(revision, @"\A[a-f0-9]{64}\z", RegexOptions.CultureInvariant)
             || !fields.TryGetValue("expectedAssetId", out var expected)) throw new UploadInputException(400, "Audio upload conditions are required and must be valid.");
         if (expected != "" && (!Guid.TryParseExact(expected, "D", out var asset) || asset.ToString() != expected))
             throw new UploadInputException(400, "Audio upload conditions are required and must be valid.");
         var producer = fields.GetValueOrDefault("producer"); var voice = fields.GetValueOrDefault("voice");
-        if (new[] { producer, voice }.Any(value => value != null && (value.Length > 128 || value.Any(char.IsControl))))
+        if (new[] { producer, voice }.Any(value => value != null && (value.Length > MaxMetadataValueLength || value.Any(char.IsControl))))
             throw new UploadInputException(400, "Audio producer and voice must be at most 128 characters without control characters.");
         if (!AudioUploadContentValidation.IsValid(file, maxBytes)) throw new UploadInputException(415, "Audio file must contain complete MP3 frames.");
         token.ThrowIfCancellationRequested();
@@ -130,7 +140,7 @@ public static class AudioUploadEndpoints
     private static async Task<byte[]> ReadSectionAsync(Stream input, long limit, CancellationToken token)
     {
         using var output = new MemoryStream();
-        var buffer = new byte[8192];
+        var buffer = new byte[CopyBufferBytes];
         int count;
         while ((count = await input.ReadAsync(buffer.AsMemory(), token)) != 0)
         {
