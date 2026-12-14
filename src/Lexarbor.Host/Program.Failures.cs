@@ -18,25 +18,13 @@ public partial class Program
     {
         serviceMantle.AddExceptionMapping<DomainValidationException>(
             StatusCodes.Status400BadRequest, "vocabulary.validation", "The request is invalid.");
-        serviceMantle.AddConditionalExceptionMapping<BadHttpRequestException>(
-        [
-            // Kestrel reports a body over the endpoint's size limit this way; ordered so
-            // the 413 case wins before the generic bad-request fallback.
-            new(413, "vocabulary.request_too_large", "The request body is too large.",
-            exception => exception.StatusCode == StatusCodes.Status413PayloadTooLarge),
-        new(400, "vocabulary.bad_request", "The request is invalid.")
-        ]);
+        AddBadHttpRequestMappings<BadHttpRequestException>(serviceMantle);
         // Kestrel rejects oversized bodies with its own derived BadHttpRequestException
         // whose exact type the registry matches separately from the public base class.
         // The type is marked obsolete in favor of the public base class, but Kestrel
         // still throws it, so the mapping targets it deliberately.
 #pragma warning disable CS0618 // Type or member is obsolete
-        serviceMantle.AddConditionalExceptionMapping<KestrelBadHttpRequestException>(
-        [
-            new(413, "vocabulary.request_too_large", "The request body is too large.",
-            exception => exception.StatusCode == StatusCodes.Status413PayloadTooLarge),
-        new(400, "vocabulary.bad_request", "The request is invalid.")
-        ]);
+        AddBadHttpRequestMappings<KestrelBadHttpRequestException>(serviceMantle);
 #pragma warning restore CS0618 // Type or member is obsolete
         serviceMantle.AddExceptionMapping<ResourceNotFoundException>(
             StatusCodes.Status404NotFound, "vocabulary.not_found", "The requested resource was not found.");
@@ -56,6 +44,19 @@ public partial class Program
             // the library clamps the value to a safe range.
             new(503, "vocabulary.storage_busy", "The vocabulary database is temporarily busy.",
             retryAfterSeconds: 1)
+        ]);
+    }
+
+    private static void AddBadHttpRequestMappings<TException>(ServiceMantleBuilder serviceMantle)
+        where TException : BadHttpRequestException
+    {
+        serviceMantle.AddConditionalExceptionMapping<TException>(
+        [
+            // Kestrel reports a body over the endpoint's size limit this way; ordered so
+            // the 413 case wins before the generic bad-request fallback.
+            new(413, "vocabulary.request_too_large", "The request body is too large.",
+            exception => exception.StatusCode == StatusCodes.Status413PayloadTooLarge),
+            new(400, "vocabulary.bad_request", "The request is invalid.")
         ]);
     }
 }
