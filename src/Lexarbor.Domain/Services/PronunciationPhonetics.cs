@@ -6,6 +6,7 @@ namespace Lexarbor.Domain.Services;
 public static class PronunciationPhonetics
 {
     private const int MaximumVariants = 64;
+    private const int MaximumNotationLength = 512;
 
     public static bool Allows(string notation, string reading) => Concrete(reading) is { } candidate
         && Readings(notation) is { } readings && readings.Any(r => ComparisonKey(r) == ComparisonKey(candidate));
@@ -38,7 +39,7 @@ public static class PronunciationPhonetics
 
     private static string? Unwrap(string? value)
     {
-        if (value == null || value.Length > 512 || value.Any(char.IsControl)) return null;
+        if (value == null || value.Length > MaximumNotationLength || value.Any(char.IsControl)) return null;
         var clean = value.Normalize(NormalizationForm.FormC).Trim();
         if (clean.Length >= 2 && (clean[0] == '/' && clean[^1] == '/' || clean[0] == '[' && clean[^1] == ']'))
             clean = clean[1..^1].Trim();
@@ -47,7 +48,7 @@ public static class PronunciationPhonetics
 
     private static string[]? Readings(string notation)
     {
-        if (notation.Length > 512) return null;
+        if (notation.Length > MaximumNotationLength) return null;
         // Accept a wrapper around the whole alternatives list as well as one
         // wrapper per alternative, without stripping crossed/nested wrappers.
         var whole = Unwrap(notation);
