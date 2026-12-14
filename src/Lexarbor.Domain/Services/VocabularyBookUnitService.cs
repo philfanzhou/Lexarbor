@@ -53,8 +53,7 @@ public class VocabularyBookUnitService
 
         return await _unitOfWork.ExecuteBookWriteAsync(normalizedBookId, async () =>
         {
-            _ = await _bookRepository.GetByIdAsync(normalizedBookId)
-                ?? throw new ResourceNotFoundException("Vocabulary book was not found.");
+            await EnsureBookExistsAsync(normalizedBookId);
 
             // The unique index on (book_id, number) makes a concurrent duplicate
             // a 409 even though the serialized write lock means this check has
@@ -86,8 +85,7 @@ public class VocabularyBookUnitService
     {
         var normalizedBookId = DomainText.RequireNonBlank(bookId, "BookId is required.");
 
-        _ = await _bookRepository.GetByIdAsync(normalizedBookId)
-            ?? throw new ResourceNotFoundException("Vocabulary book was not found.");
+        await EnsureBookExistsAsync(normalizedBookId);
 
         var units = await _unitRepository.GetByBookIdAsync(normalizedBookId);
         return units.OrderBy(unit => unit.Number).ToList();
@@ -104,8 +102,7 @@ public class VocabularyBookUnitService
     {
         var normalizedBookId = DomainText.RequireNonBlank(bookId, "BookId is required.");
 
-        _ = await _bookRepository.GetByIdAsync(normalizedBookId)
-            ?? throw new ResourceNotFoundException("Vocabulary book was not found.");
+        await EnsureBookExistsAsync(normalizedBookId);
 
         var units = await _unitRepository.GetByBookIdAsync(normalizedBookId);
         var counts = await _unitRepository.GetAssignmentCountsAsync(normalizedBookId);
@@ -135,17 +132,8 @@ public class VocabularyBookUnitService
 
         return await _unitOfWork.ExecuteBookWriteAsync(normalizedBookId, async () =>
         {
-            _ = await _bookRepository.GetByIdAsync(normalizedBookId)
-                ?? throw new ResourceNotFoundException("Vocabulary book was not found.");
-
-            var unit = await _unitRepository.GetByIdAsync(normalizedUnitId)
-                ?? throw new ResourceNotFoundException("Vocabulary book unit was not found.");
-
-            if (unit.BookId != normalizedBookId)
-            {
-                throw new ConflictException(
-                    "Vocabulary book unit does not belong to the requested vocabulary book.");
-            }
+            await EnsureBookExistsAsync(normalizedBookId);
+            var unit = await RequireUnitAsync(normalizedBookId, normalizedUnitId);
 
             // The same rule as create, minus this unit itself: keeping its own
             // number is a plain replace of the other field. The unique index on
@@ -181,17 +169,8 @@ public class VocabularyBookUnitService
 
         await _unitOfWork.ExecuteCatalogWriteAsync(async () =>
         {
-            _ = await _bookRepository.GetByIdAsync(normalizedBookId)
-                ?? throw new ResourceNotFoundException("Vocabulary book was not found.");
-
-            var unit = await _unitRepository.GetByIdAsync(normalizedUnitId)
-                ?? throw new ResourceNotFoundException("Vocabulary book unit was not found.");
-
-            if (unit.BookId != normalizedBookId)
-            {
-                throw new ConflictException(
-                    "Vocabulary book unit does not belong to the requested vocabulary book.");
-            }
+            await EnsureBookExistsAsync(normalizedBookId);
+            var unit = await RequireUnitAsync(normalizedBookId, normalizedUnitId);
 
             // Assignments of this unit cascade away; meanings and words are
             // untouched, including meanings this unit shared with other units.
@@ -267,11 +246,29 @@ public class VocabularyBookUnitService
         });
     }
 
-    private async Task VerifyPositionOwnershipAsync(string bookId, string meaningId,
-        string sourceUnitId, string targetUnitId)
+    private async Task EnsureBookExistsAsync(string bookId)
     {
         _ = await _bookRepository.GetByIdAsync(bookId)
             ?? throw new ResourceNotFoundException("Vocabulary book was not found.");
+    }
+
+    private async Task<VocabularyBookUnit> RequireUnitAsync(string bookId, string unitId)
+    {
+        var unit = await _unitRepository.GetByIdAsync(unitId)
+            ?? throw new ResourceNotFoundException("Vocabulary book unit was not found.");
+        if (unit.BookId != bookId)
+        {
+            throw new ConflictException(
+                "Vocabulary book unit does not belong to the requested vocabulary book.");
+        }
+
+        return unit;
+    }
+
+    private async Task VerifyPositionOwnershipAsync(string bookId, string meaningId,
+        string sourceUnitId, string targetUnitId)
+    {
+        await EnsureBookExistsAsync(bookId);
         var meaning = await _meaningRepository.GetByIdAsync(meaningId);
         if (meaning?.BookId != bookId)
             throw new ResourceNotFoundException("Vocabulary meaning was not found.");
