@@ -19,6 +19,9 @@ public sealed partial class MeaningSubmissionService
     public const int MaxReviewCommentLength = 500;
     public const int MaxReviewModelLength = 200;
 
+    private const int MaxIdentifierLength = 100;
+    private const int MaxPhoneticLength = 100;
+
     private readonly IMeaningSubmissionRepository _submissions;
     private readonly IVocabularyRepository _vocabularyRepository;
     private readonly IVocabularyMeaningRepository _meaningRepository;
@@ -385,8 +388,8 @@ public sealed partial class MeaningSubmissionService
         Optional(approval.PartOfSpeech, MaxPartOfSpeechLength, "Part of speech"),
         Required(approval.Meaning, MaxMeaningLength, "Meaning"),
         Optional(approval.Example, MaxExampleLength, "Example"),
-        Optional(approval.PhoneticUk, 100, "UK phonetic"),
-        Optional(approval.PhoneticUs, 100, "US phonetic"));
+        Optional(approval.PhoneticUk, MaxPhoneticLength, "UK phonetic"),
+        Optional(approval.PhoneticUs, MaxPhoneticLength, "US phonetic"));
 
     private static MeaningSubmissionAiReview ValidateReview(MeaningSubmissionAiReview review)
     {
@@ -394,12 +397,12 @@ public sealed partial class MeaningSubmissionService
             throw new DomainValidationException("AI review verdict is invalid.");
         return review with
         {
-            AttemptId = Required(review.AttemptId, 100, "Attempt ID"),
-            SubmissionId = Required(review.SubmissionId, 100, "Submission ID"),
+            AttemptId = Required(review.AttemptId, MaxIdentifierLength, "Attempt ID"),
+            SubmissionId = Required(review.SubmissionId, MaxIdentifierLength, "Submission ID"),
             PartOfSpeech = Optional(review.PartOfSpeech, MaxPartOfSpeechLength, "Part of speech"),
             Meaning = review.Verdict == "revise" ? Required(review.Meaning, MaxMeaningLength, "Meaning") : Optional(review.Meaning, MaxMeaningLength, "Meaning"),
-            PhoneticUk = Optional(review.PhoneticUk, 100, "UK phonetic"),
-            PhoneticUs = Optional(review.PhoneticUs, 100, "US phonetic"),
+            PhoneticUk = Optional(review.PhoneticUk, MaxPhoneticLength, "UK phonetic"),
+            PhoneticUs = Optional(review.PhoneticUs, MaxPhoneticLength, "US phonetic"),
             Comment = review.Verdict == "accept" ? Optional(review.Comment, MaxReviewCommentLength, "Review comment") : Required(review.Comment, MaxReviewCommentLength, "Review comment"),
             Model = Required(review.Model, MaxReviewModelLength, "Model"),
             ReviewedAt = DateTimeOffset.FromUnixTimeMilliseconds(review.ReviewedAt.ToUnixTimeMilliseconds())
