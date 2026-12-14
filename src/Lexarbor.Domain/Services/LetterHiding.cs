@@ -7,13 +7,13 @@ public static class LetterHiding
     public static bool IsEligible(string word)
     {
         var (letters, hideable) = Positions(word);
-        return letters >= 3 && hideable.Count > 0;
+        return IsEligible(letters, hideable);
     }
 
     public static List<string?> Create(string word, Func<int, int> pickIndex)
     {
         var (letters, hideable) = Positions(word);
-        if (letters < 3 || hideable.Count == 0)
+        if (!IsEligible(letters, hideable))
             throw new ArgumentException("The word has no eligible letter pattern.", nameof(word));
 
         var pattern = word.EnumerateRunes().Select(rune => (string?)rune.ToString()).ToList();
@@ -27,6 +27,8 @@ public static class LetterHiding
         }
         return pattern;
     }
+
+    private static bool IsEligible(int letters, List<int> hideable) => letters >= 3 && hideable.Count > 0;
 
     private static (int Letters, List<int> Hideable) Positions(string word)
     {
