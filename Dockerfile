@@ -47,7 +47,7 @@ COPY --from=frontend-build /frontend/dist ./src/Lexarbor.Host/wwwroot
 RUN dotnet publish "src/Lexarbor.Host/Lexarbor.Host.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false -p:Version="$APP_VERSION" -p:BuildRevision="$APP_REVISION" -p:BuildChannel="$APP_CHANNEL" --no-restore
 
 # ========== Stage 3: Runtime ==========
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.16 AS final
 WORKDIR /app
 COPY --from=backend-build /app/publish .
 
