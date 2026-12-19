@@ -23,12 +23,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  backend:
-    name: Backend tests
+  backend-checks:
+    name: Backend audit, build and formatting
     runs-on: ubuntu-latest
-    # PostgreSQL tests with coverage can take over 22 minutes. Leave time to
-    # publish and start all six hosts for the build identity checks afterward.
-    timeout-minutes: 35
+    timeout-minutes: 15
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -56,29 +54,122 @@ jobs:
       - name: Verify formatting
         run: dotnet format Lexarbor.sln --verify-no-changes --no-restore
 
-      # Arguments after `--` go to Microsoft.Testing.Platform, which replaces the
-      # VSTest --logger/--collect options. Report file names are left at their
-      # defaults so the two test projects do not overwrite each other's output.
-      - name: Test with coverage
-        run: >-
-          dotnet test --solution Lexarbor.sln
-          --configuration Release
-          --no-build
-          --results-directory TestResults
-          --
-          --report-xunit-trx
-          --coverage
-          --coverage-output-format cobertura
+  backend-identity:
+    name: Backend build identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Restore dependencies
+        run: dotnet restore Lexarbor.sln
 
       - name: Verify published Host build identities
         run: python3 .github/scripts/test-build-identity.py
+
+  backend-shard:
+    name: Backend tests shard ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    # Each shard runs roughly a quarter of the PostgreSQL test suite with its own
+    # container and database-creation lock. The former single job could take over
+    # 22 minutes; leave generous margin for the slowest shard.
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up .NET
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+
+      - name: Restore dependencies
+        run: dotnet restore Lexarbor.sln
+
+      - name: Build
+        run: dotnet build Lexarbor.sln --configuration Release --no-restore
+
+      # The shard script discovers test classes from both projects without
+      # starting a database, assigns whole classes deterministically by test
+      # count, and runs only this shard's classes. Arguments after `--` go to
+      # Microsoft.Testing.Platform, which replaces the VSTest --logger/--collect
+      # options. Report file names are left at their defaults so the two test
+      # projects do not overwrite each other's output.
+      - name: Test shard with coverage
+        run: >-
+          node .github/scripts/run_backend_test_shard.mjs
+          --shard ${{ matrix.shard }}
+          --shards 4
+          --configuration Release
+          --results-directory TestResults
+
+      - name: Upload shard test results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-test-results-shard-${{ matrix.shard }}
+          path: TestResults/
+          if-no-files-found: error
+          retention-days: 14
+
+  backend:
+    name: Backend tests
+    needs: [backend-checks, backend-identity, backend-shard]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+
+      - name: Verify shard verification self-tests
+        run: node --test .github/scripts/test_backend_test_shards.test.mjs
+
+      - name: Download shard test results
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: backend-test-results-shard-*
+          path: TestResults
+          merge-multiple: true
+
+      # Fails closed unless all four shards produced passing TRX and Cobertura
+      # files whose assigned classes and test counts add up to the full
+      # 2979-test baseline. A filter that misses tests makes the job fail.
+      - name: Verify every discovered test ran exactly once
+        if: always()
+        run: >-
+          node .github/scripts/verify_backend_test_shards.mjs TestResults
+          --shards 4
+          --expected-total 2979
 
       - name: Write test summary
         if: always()
         shell: pwsh
         run: ./.github/scripts/write-test-summary.ps1 -ResultsDirectory TestResults
 
-      - name: Upload test results
+      - name: Upload combined test results
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -87,8 +178,15 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-  frontend:
-    name: Frontend build and browser tests
+      - name: Fail when another backend job failed
+        if: >-
+          needs.backend-checks.result != 'success'
+          || needs.backend-identity.result != 'success'
+          || needs.backend-shard.result != 'success'
+        run: exit 1
+
+  frontend-checks:
+    name: Frontend checks and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -117,6 +215,49 @@ jobs:
       - name: Check types
         run: npm run test:types
 
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Upload production bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-dist
+          path: frontend/dist/
+          if-no-files-found: error
+          retention-days: 1
+
+  frontend-browser:
+    name: Frontend browser tests shard ${{ matrix.shard }}/4
+    needs: frontend-checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Download production bundle
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
       # Deliberately without --with-deps. The runner image already carries every
       # shared library Chromium links against, which apt confirms on each run by
       # reporting all 26 of them as already current; the only packages the flag
@@ -136,19 +277,51 @@ jobs:
         timeout-minutes: 5
         run: npx playwright install chromium
 
-      - name: Run browser tests
-        run: npm run test:e2e
+      # Playwright shards by spec file. playwright.config.ts keeps
+      # fullyParallel: false, workers: 1, and retries: 2 in CI, so each spec
+      # keeps its serial order and no test runs on more than one shard.
+      - name: Run browser tests shard
+        run: npx playwright test --shard=${{ matrix.shard }}/4
 
       - name: Upload browser test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: frontend-browser-test-report
+          name: frontend-browser-test-report-shard-${{ matrix.shard }}
           path: |
             frontend/playwright-report/
             frontend/test-results/
           if-no-files-found: ignore
           retention-days: 7
+
+  frontend:
+    name: Frontend build and browser tests
+    needs: [frontend-checks, frontend-browser]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download browser test reports
+        if: always()
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: frontend-browser-test-report-shard-*
+          path: frontend-browser-test-report
+
+      - name: Upload combined browser test report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-browser-test-report
+          path: frontend-browser-test-report/
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Fail when another frontend job failed
+        if: >-
+          needs.frontend-checks.result != 'success'
+          || needs.frontend-browser.result != 'success'
+        run: exit 1
 
   container:
     name: Container integration and vulnerability scan
