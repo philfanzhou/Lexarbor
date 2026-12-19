@@ -417,15 +417,13 @@ public class VocabularyBatchImportTests : TestBase
     {
         var book = await CreateBookAsync();
         var unit = await CreateUnitAsync(book.Id, 1);
-        var entries = new List<(Vocabulary Word, VocabularyMeaning Meaning, string? UnitId, string? Section, string? EntryKind)>
-        {
-            Entry("apple", "苹果", unitId: unit.Id)
-        };
-
-        // Two calls sharing one scoped EF context must still take turns using its transaction.
+        // Two calls sharing one scoped EF context must still take turns using its
+        // transaction. Each call builds its own entry instances: the import writes
+        // generated ids and ownership onto its inputs, so sharing them across the
+        // concurrent calls would race on the test's own objects.
         var results = await Task.WhenAll(
-            _service.ImportBatchAsync(book.Id, entries),
-            _service.ImportBatchAsync(book.Id, entries));
+            _service.ImportBatchAsync(book.Id, [Entry("apple", "苹果", unitId: unit.Id)]),
+            _service.ImportBatchAsync(book.Id, [Entry("apple", "苹果", unitId: unit.Id)]));
 
         Assert.Equal(
             [new VocabularyBatchImportResult(1, 0, 1), new VocabularyBatchImportResult(1, 1, 0)],
