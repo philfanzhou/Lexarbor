@@ -95,6 +95,21 @@ To confirm a matched entry, send `{}`. To choose a catalog meaning, send `{"mean
 
 Repeating an entry write on an open task returns its previously saved notebook item ID. The final successful entry write deletes the task in the same database transaction. Subsequent task requests return 404, including retries after a lost final response. The notebook membership endpoint can confirm an addition after such a disconnect. Wrong-state operations return 409. The synchronous `POST /photo` preview remains available.
 
+## Same-day practice
+
+Use the existing daily next and answer routes. The first encounter with a new meaning uses English-to-Chinese. The first assigned review keeps its usual question selection. Subsequent questions prefer the reverse choice after English-to-Chinese and English-to-Chinese after any other type. Lexarbor generates fresh options for each repeat. If the preferred direction is unavailable, it tries the other direction. A review with no choices can still use another review type. An unavailable target keeps its answered work and stops repeating. A catalog outage leaves progress intact.
+
+| Assigned meaning | Normal answers | Target gap in other answered questions | Maximum answers |
+| --- | --- | --- | --- |
+| New | 3, or 4 after a slow correct answer | 4, then 9, then 16 | 8 |
+| Review, including a learning-group fill | 2 | 10 | 4 |
+
+A wrong or unknown answer adds one required answer and reduces the next gap to two. Practice ends with two consecutive correct answers once the requirement is met, or at the cap. The cap applies to the daily assignment. Extra batches remain optional.
+
+The learning queue can serve assigned reviews between new-word questions. Each answer advances its original group. When no fresh words remain, the least recently answered pending meaning can return early. Resume the same pending question after an interruption. Repeat questions expire by the end of the server learning day. A spelling earns one daily credit after all its assigned meanings finish practice.
+
+The first daily answer per meaning updates FSRS. Later answers for that meaning on the same day, including extra reviews after practice, retain their individual grades and attempts without advancing FSRS again. Free review, unit practice and legacy extra learning keep their existing rules.
+
 ## Daily word count and check-in
 
 Today's response includes `dailyWords` with `counted` and `target`. The target is the number of words assigned to the day across both groups, normally twice the plan's per-group count. The count is the number of distinct words credited on that learning day from these sources:
@@ -112,9 +127,9 @@ Days on legacy rows keep their original rule and report their group counts. Cred
 
 ## Extra review after check-in
 
-After completing the daily assignment, post `{"mode":"extra-review","extraBatchId":"<uuid>"}` to the learner's `/questions/next` route. The target is twice the plan's per-group count when the batch starts. A 25+25 assignment allows another 50 distinct learned words. Due cards are first, followed by the earliest scheduled cards. Paused cards, incomplete new words and unavailable locations are skipped. A short batch reports its actual word count.
+After completing the daily assignment, post `{"mode":"extra-review","extraBatchId":"<uuid>"}` to the learner's `/questions/next` route. The target is twice the plan's per-group count when the batch starts. A 25+25 assignment allows another 50 distinct learned words. New words missed or answered slowly in today's assignment come first, followed by due cards and then the earliest scheduled cards. Paused cards, incomplete new words and unavailable locations are skipped. A short batch reports its actual word count.
 
-Today advertises `extraReviewBatchSize` and the current or latest `extraReviewBatch`. Issuance returns a Review question plus `extraBatch` with `id`, `target`, `required`, `completed` and `completedAt`. An extra-review answer includes the same `extraBatch` fields after the transaction commits. A replay returns the original grade and current progress of the batch that issued the question. Other answers omit this field. Each first answer updates the card, counts one word towards the batch and adds the word to the daily word count of the day it was answered. The daily assignment stays unchanged. Reuse the batch ID for every subsequent question and retry. Across devices, a second ID resumes the active batch. After completion the same ID returns `extra-batch-completed`; use a fresh ID to start another. With no eligible words the result is `no-reviewable-words` and zero required. An open batch can resume after the next day's check-in. Existing `extra` new-word batches have separate IDs and progress. Both collections are stored in the existing plan-day JSON.
+Today advertises `extraReviewBatchSize` and the current or latest `extraReviewBatch`. Issuance returns a Review question plus `extraBatch` with `id`, `target`, `required`, `completed` and `completedAt`. An extra-review answer includes the same `extraBatch` fields after the transaction commits. A replay returns the original grade and current progress of the batch that issued the question. Other answers omit this field. Each first answer counts one word towards the batch and credits the day it was answered. Cards already rated in that day's assignment retain their FSRS schedule. The daily assignment stays unchanged. Reuse the batch ID for every subsequent question and retry. Across devices, a second ID resumes the active batch. After completion the same ID returns `extra-batch-completed`; use a fresh ID to start another. With no eligible words the result is `no-reviewable-words` and zero required. An open batch can resume after the next day's check-in. Existing `extra` new-word batches have separate IDs and progress. Both collections are stored in the existing plan-day JSON.
 
 ## Review locations
 

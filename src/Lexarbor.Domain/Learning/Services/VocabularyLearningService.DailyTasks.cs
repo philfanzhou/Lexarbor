@@ -137,28 +137,31 @@ public sealed partial class VocabularyLearningService
             if (day.Tasks is not { LegacyDay: false } tasks)
                 return VocabNextQuestionOutcome.Done(mode == VocabQuestionMode.New ? "daily-learning-completed" : "daily-reviews-completed");
             var now = DateTimeOffset.UtcNow;
-            var reviewKeys = mode == VocabQuestionMode.New ? tasks.FillReviews : day.DueInScope;
-            var reviewed = mode == VocabQuestionMode.New ? tasks.FillReviewed : day.ReviewedInScope;
-            var servingNew = mode == VocabQuestionMode.New && day.NewWordsLearned < tasks.NewRequired;
-            var pendingKeys = servingNew ? tasks.NewKeys : reviewKeys.Except(reviewed).ToList();
-            var pending = await _questionRepository.FindPendingDailyAsync(plan.Id,
-                servingNew ? VocabQuestionKind.New : VocabQuestionKind.Review, pendingKeys, now, cancellationToken).ConfigureAwait(false);
-            // A resumed extra review may target the same card on the following day. Keep the
-            // assigned review's own pending question and credit each answer to its issuing queue.
-            var excluded = new HashSet<Guid>();
-            while (!servingNew && pending is not null && !tasks.QuestionIds.Contains(pending.Id))
-            {
-                var owner = await _planDayRepository.FindReviewQuestionDayAsync(plan.Id, pending.Id, cancellationToken).ConfigureAwait(false);
-                if (owner is null) break;
-                excluded.UnionWith(owner.Tasks!.ExtraReviewBatches.SelectMany(b => b.QuestionIds));
-                pending = await _questionRepository.FindPendingDailyAsync(plan.Id, VocabQuestionKind.Review,
-                    pendingKeys, now, cancellationToken, excluded).ConfigureAwait(false);
-            }
+            var learning = mode == VocabQuestionMode.New;
+            var servingNew = learning && day.NewWordsLearned < tasks.NewRequired;
+            var pending = servingNew ? await _questionRepository.FindPendingDailyAsync(plan.Id,
+                VocabQuestionKind.New, tasks.NewKeys, now, cancellationToken).ConfigureAwait(false) : null;
             if (servingNew && pending is null)
             {
-                var extraPending = await _questionRepository.FindPendingDailyAsync(plan.Id, VocabQuestionKind.Extra, pendingKeys, now, cancellationToken).ConfigureAwait(false);
+                var extraPending = await _questionRepository.FindPendingDailyAsync(plan.Id, VocabQuestionKind.Extra,
+                    tasks.NewKeys, now, cancellationToken).ConfigureAwait(false);
                 if (extraPending is not null && await _planDayRepository.FindExtraBatchDayAsync(plan.Id, extraPending.Id, cancellationToken).ConfigureAwait(false) is not null)
                     pending = extraPending;
+            }
+            if (pending is null && (!learning || LearningCompleted(day) < LearningRequired(day)))
+            {
+                var keys = learning ? OpenReviewCards(day).ToList() : day.DueInScope.Except(day.ReviewedInScope).ToList();
+                var excluded = new HashSet<Guid>();
+                while (true)
+                {
+                    pending = await _questionRepository.FindPendingDailyAsync(plan.Id, VocabQuestionKind.Review,
+                        keys, now, cancellationToken, excluded).ConfigureAwait(false);
+                    if (pending is null || tasks.QuestionIds.Contains(pending.Id)) break;
+                    // An open extra batch can own a pending question on the same card.
+                    var owner = await _planDayRepository.FindReviewQuestionDayAsync(plan.Id, pending.Id, cancellationToken).ConfigureAwait(false);
+                    if (owner is null) break;
+                    excluded.UnionWith(owner.Tasks!.ExtraReviewBatches.SelectMany(b => b.QuestionIds));
+                }
             }
             if (pending is not null)
             {
@@ -169,16 +172,7 @@ public sealed partial class VocabularyLearningService
                 return VocabNextQuestionOutcome.Next(pending);
             }
 
-            var batch = new List<VocabIssuedQuestion>();
-            if (mode == VocabQuestionMode.New && day.NewWordsLearned < tasks.NewRequired)
-            {
-                batch = await PickNewWordQuestionsAsync(plan, VocabQuestionKind.New, tasks.NewWords, tasks.UnavailableNewMeanings,
-                    tasks.LearnedWords, day.DueInScope.Concat(tasks.FillReviews), tasks.NewRequired - day.NewWordsLearned,
-                    day.NewWordsTarget, now, cancellationToken).ConfigureAwait(false);
-                if (batch.Count == 0) tasks.NewRequired = Math.Min(tasks.NewRequired, day.NewWordsLearned);
-            }
-            if (batch.Count == 0)
-                batch = await CreateDailyReviewsAsync(plan, reviewKeys, reviewed, now, cancellationToken).ConfigureAwait(false);
+            var batch = await PickDailyQuestionsAsync(plan, day, learning, now, cancellationToken).ConfigureAwait(false);
             tasks.QuestionIds.AddRange(batch.Select(question => question.Id));
             int? totalWords = null;
             if (batch.Count == 0 && mode == VocabQuestionMode.New && tasks.NewRequired < day.NewWordsTarget)
@@ -208,10 +202,10 @@ public sealed partial class VocabularyLearningService
     }
 
     private async Task<List<VocabIssuedQuestion>> CreateDailyReviewsAsync(VocabPlan plan, List<CardKey> required,
-        List<CardKey> completed, DateTimeOffset now, CancellationToken cancellationToken)
+        IReadOnlySet<CardKey> started, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var unavailable = new List<CardKey>();
-        foreach (var word in required.Where(key => !completed.Contains(key)).GroupBy(key => key.WordKey, StringComparer.Ordinal).ToList())
+        foreach (var word in required.Where(key => !started.Contains(key)).GroupBy(key => key.WordKey, StringComparer.Ordinal).ToList())
         {
             var batch = new List<VocabIssuedQuestion>();
             foreach (var key in word)

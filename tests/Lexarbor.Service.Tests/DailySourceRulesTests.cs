@@ -31,6 +31,100 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task SingleWordAlternatesAndCreditsOnlyAfterPracticeWithOneRating()
+    {
+        var learner = await LearnerAsync(new SourceCatalog(Plan("p1")), dailyNewWords: 1);
+        foreach (var direction in new[] { "EnglishToChinese", "ChineseToEnglish", "EnglishToChinese" })
+        {
+            Assert.False((await learner.TodayAsync()).GetProperty("dayCompleted").GetBoolean());
+            var next = await learner.NextNewAsync();
+            var question = next.GetProperty("question");
+            Assert.Equal("New", question.GetProperty("kind").GetString());
+            Assert.Equal(direction, question.GetProperty("direction").GetString());
+            Assert.Equal(question.GetProperty("id").GetGuid(), (await learner.NextNewAsync()).GetProperty("question").GetProperty("id").GetGuid());
+            await learner.AnswerAsync(next);
+            await learner.AnswerAsync(next);
+        }
+        Assert.True((await learner.TodayAsync()).GetProperty("dayCompleted").GetBoolean());
+        Assert.Equal(1, await learner.RatingCountAsync());
+        Assert.Equal(3, Assert.Single((await learner.TasksAsync()).Practice).Answers);
+
+        learner.NextDay();
+        await learner.AnswerAsync(await learner.NextReviewAsync());
+        Assert.False((await learner.TodayAsync()).GetProperty("dayCompleted").GetBoolean());
+        var reverse = await learner.NextReviewAsync();
+        Assert.Equal("ChineseToEnglish", reverse.GetProperty("question").GetProperty("direction").GetString());
+        await learner.AnswerAsync(reverse);
+        Assert.True((await learner.TodayAsync()).GetProperty("dayCompleted").GetBoolean());
+        Assert.Equal(2, await learner.RatingCountAsync());
+    }
+
+    [Fact]
+    public async Task MissesRepeatSoonerAndLeadExtraReviewWithoutAdditionalRatings()
+    {
+        var learner = await LearnerAsync(new SourceCatalog(Plan("p1", "p2", "p3", "p4", "p5", "p6")), dailyNewWords: 6);
+        await learner.AnswerAsync(await learner.NextNewAsync());
+        await learner.AnswerAsync(await learner.NextNewAsync(), wrong: true);
+        await learner.AnswerAsync(await learner.NextNewAsync());
+        await learner.AnswerAsync(await learner.NextNewAsync());
+        var repeat = await learner.NextNewAsync();
+        Assert.Equal("p2", repeat.GetProperty("question").GetProperty("prompt").GetString());
+        await learner.AnswerAsync(repeat);
+        await learner.FinishGroupAsync();
+        Assert.Equal(4, Assert.Single((await learner.TasksAsync()).Practice, item => item.Key.WordKey == "p2").Answers);
+        var extra = await learner.NextExtraReviewAsync(Guid.NewGuid());
+        Assert.Equal("p2", extra.GetProperty("question").GetProperty("prompt").GetString());
+        await learner.AnswerAsync(extra);
+        Assert.Equal(6, await learner.RatingCountAsync());
+    }
+
+    [Fact]
+    public async Task UnavailableReverseFallsBackAndMissingChoicesCannotTrapTheDay()
+    {
+        var catalog = new SourceCatalog(Plan("p1")) { Unavailable = request => request.Types is ["ChineseToEnglish"] };
+        var learner = await LearnerAsync(catalog, dailyNewWords: 1);
+        await learner.AnswerAsync(await learner.NextNewAsync());
+        var fallback = await learner.NextNewAsync();
+        Assert.Equal("EnglishToChinese", fallback.GetProperty("question").GetProperty("direction").GetString());
+        await learner.AnswerAsync(fallback);
+        catalog.Unavailable = _ => true;
+        await learner.FinishGroupAsync();
+        Assert.True((await learner.TodayAsync()).GetProperty("dayCompleted").GetBoolean());
+        Assert.Equal(1, await learner.RatingCountAsync());
+    }
+
+    [Fact]
+    public async Task RepeatedMissesStopAtEightAndFourAndDoNotMultiplyMemoryUpdates()
+    {
+        var learner = await LearnerAsync(new SourceCatalog(Plan("p1")), dailyNewWords: 1);
+        for (var i = 0; i < 8; i++) await learner.AnswerAsync(await learner.NextNewAsync(), wrong: true);
+        Assert.True((await learner.TodayAsync()).GetProperty("dayCompleted").GetBoolean());
+        Assert.Equal("done", (await learner.NextNewAsync()).GetProperty("status").GetString());
+        learner.NextDay();
+        for (var i = 0; i < 4; i++) await learner.AnswerAsync(await learner.NextReviewAsync(), wrong: true);
+        Assert.True((await learner.TodayAsync()).GetProperty("dayCompleted").GetBoolean());
+        Assert.Equal("done", (await learner.NextReviewAsync()).GetProperty("status").GetString());
+        Assert.Equal(2, await learner.RatingCountAsync());
+    }
+
+    [Fact]
+    public async Task DifferentMeaningsShareOneWordCreditAfterBothFinish()
+    {
+        var entries = Plan("p1");
+        entries.Add(entries[0] with { MeaningId = "p1-m2", Meaning = "second meaning", MeaningKey = "second meaning" });
+        var learner = await LearnerAsync(new SourceCatalog(entries), dailyNewWords: 1);
+        for (var i = 0; i < 6; i++)
+        {
+            Assert.False((await learner.TodayAsync()).GetProperty("dayCompleted").GetBoolean());
+            await learner.AnswerAsync(await learner.NextNewAsync());
+        }
+        var today = await learner.TodayAsync();
+        Assert.True(today.GetProperty("dayCompleted").GetBoolean());
+        Assert.Equal(1, today.GetProperty("dailyWords").GetProperty("counted").GetInt32());
+        Assert.Equal(2, await learner.RatingCountAsync());
+    }
+
+    [Fact]
     public async Task ManualWordsComeFirstThenAThirdForFamilyWordsThenThePlan()
     {
         var learner = await LearnerAsync(new SourceCatalog(Plan("p1", "p2", "p3", "p4", "p5", "p6")), dailyNewWords: 6);
@@ -118,7 +212,7 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
         await learner.AddNotebookAsync(Manual("m1"));
 
         // Finish the day: m1 and two plan words.
-        for (var answered = 0; answered < 3; answered++) await learner.AnswerAsync(await learner.NextNewAsync());
+        await learner.FinishGroupAsync();
         await learner.AddNotebookAsync(Manual("m2"), Family("f1"), Family("f2"));
 
         var extra = await learner.NextExtraAsync();
@@ -136,11 +230,11 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
         var learner = await LearnerAsync(new SourceCatalog(Plan(Enumerable.Range(0, 52).Select(n => $"plan{n:D2}").ToArray())), dailyNewWords: 25);
         if (priorWords > 0)
         {
-            for (var n = 0; n < priorWords; n++) await learner.AnswerAsync(await learner.NextNewAsync());
+            await learner.FinishGroupAsync();
             learner.NextDay();
         }
-        for (var n = 0; n < 25; n++) await learner.AnswerAsync(await learner.NextNewAsync());
-        for (var n = 0; n < priorWords; n++) await learner.AnswerAsync(await learner.NextReviewAsync());
+        await learner.FinishGroupAsync();
+        await learner.FinishGroupAsync("review");
         var before = await learner.TodayAsync();
         Assert.True(before.GetProperty("dayCompleted").GetBoolean());
         Assert.Equal(50, before.GetProperty("extraReviewBatchSize").GetInt32());
@@ -185,18 +279,22 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
     public async Task NextDayAssignedReviewAndOpenExtraReviewKeepTheirOwnQuestionAndProgress()
     {
         var learner = await LearnerAsync(new SourceCatalog(Plan("p1", "p2", "p3")), dailyNewWords: 1);
-        await learner.AnswerAsync(await learner.NextNewAsync());
+        await learner.FinishGroupAsync();
         var batchId = Guid.NewGuid();
         var extra = await learner.NextExtraReviewAsync(batchId);
         var extraQuestion = extra.GetProperty("question").GetProperty("id").GetGuid();
 
         learner.NextDay();
         await learner.AnswerAsync(await learner.NextNewAsync());
-        var daily = await learner.NextReviewAsync();
+        // The learning queue borrows today's review to space the new word.
+        var daily = await learner.NextNewAsync();
+        Assert.Equal("Review", daily.GetProperty("question").GetProperty("kind").GetString());
         var dailyQuestion = daily.GetProperty("question").GetProperty("id").GetGuid();
         Assert.NotEqual(extraQuestion, dailyQuestion);
         Assert.Equal(dailyQuestion, (await learner.NextReviewAsync()).GetProperty("question").GetProperty("id").GetGuid());
         await learner.AnswerAsync(daily);
+        await learner.FinishGroupAsync();
+        await learner.FinishGroupAsync("review");
         var resumed = await learner.NextExtraReviewAsync(batchId);
         Assert.Equal(extraQuestion, resumed.GetProperty("question").GetProperty("id").GetGuid());
         Assert.Equal(0, resumed.GetProperty("extraBatch").GetProperty("completed").GetInt32());
@@ -211,7 +309,7 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
     public async Task TwoDevicesShareOneExtraReviewQuestionAndOneBatch()
     {
         var learner = await LearnerAsync(new SourceCatalog(Plan("p1", "p2")), dailyNewWords: 1);
-        await learner.AnswerAsync(await learner.NextNewAsync());
+        await learner.FinishGroupAsync();
         var ids = new[] { Guid.NewGuid(), Guid.NewGuid() };
         var issued = await Task.WhenAll(ids.Select(learner.NextExtraReviewAsync));
         Assert.Equal(issued[0].GetProperty("question").GetProperty("id").GetGuid(), issued[1].GetProperty("question").GetProperty("id").GetGuid());
@@ -226,7 +324,7 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
     {
         var catalog = new SourceCatalog(Plan("p1", "p2"));
         var learner = await LearnerAsync(catalog, dailyNewWords: 1);
-        await learner.AnswerAsync(await learner.NextNewAsync());
+        await learner.FinishGroupAsync();
         catalog.Unavailable = _ => true;
         var next = await learner.NextExtraReviewAsync(Guid.NewGuid());
         Assert.Equal("no-reviewable-words", next.GetProperty("reason").GetString());
@@ -390,6 +488,17 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
                 """, Ct);
         }
 
+        public async Task FinishGroupAsync(string mode = "new")
+        {
+            for (var i = 0; i < 300; i++)
+            {
+                var next = await NextAsync(mode);
+                if (next.GetProperty("status").GetString() != "question") return;
+                await AnswerAsync(next);
+            }
+            Assert.Fail("Daily questions did not terminate.");
+        }
+
         public Task<JsonElement> NextNewAsync() => NextAsync("new");
 
         public async Task<JsonElement> TodayAsync() => await Data(await client.GetAsync($"{Root}/today?localDate={Today}&tzOffsetMinutes=0", Ct));
@@ -399,12 +508,18 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
 
         public Task<JsonElement> NextExtraAsync() => NextAsync("extra");
 
-        public async Task<JsonElement> AnswerAsync(JsonElement next)
+        public async Task<JsonElement> AnswerAsync(JsonElement next, bool wrong = false)
         {
             var question = next.GetProperty("question");
-            var option = question.GetProperty("options").EnumerateArray().First().GetProperty("optionId").GetGuid();
+            var option = question.GetProperty("options")[wrong ? 1 : 0].GetProperty("optionId").GetGuid();
             return await Data(await client.PostAsJsonAsync($"/learning/v1/api/vocabulary/questions/{question.GetProperty("id").GetGuid()}/answer",
                 new { studentId = student, optionId = option, elapsedMs = 800, localDate = Today, tzOffsetMinutes = 0 }, Ct));
+        }
+
+        public async Task<int> RatingCountAsync()
+        {
+            await using var db = Open();
+            return await db.MemoryReviewLogs.CountAsync(row => row.StudentId == student, Ct);
         }
 
         public async Task<VocabDailyTasks> TasksAsync()
@@ -478,7 +593,8 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
         {
             Requests.Enqueue(request);
             if (Unavailable(request)) return Task.FromResult<VocabGeneratedQuestion?>(null);
-            return Task.FromResult<VocabGeneratedQuestion?>(new(VocabQuestionDirection.EnglishToChinese, request.WordId,
+            return Task.FromResult<VocabGeneratedQuestion?>(new(request.Types is ["ChineseToEnglish"]
+                    ? VocabQuestionDirection.ChineseToEnglish : VocabQuestionDirection.EnglishToChinese, request.WordId,
                 [new("right", true), new("wrong one", false), new("wrong two", false), new("wrong three", false)]));
         }
     }
