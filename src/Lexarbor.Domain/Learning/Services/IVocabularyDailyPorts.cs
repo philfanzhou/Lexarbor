@@ -15,9 +15,8 @@ public interface IVocabularyScopeEntryReader
 }
 
 /// <summary>
-/// Learning mode sent to Lexarbor's on-demand question routes. New words and extra words
-/// use <see cref="New"/>; every review (daily, learning-group fill and free review) uses
-/// <see cref="Review"/>. The mode follows the saved question kind, not the UI mode.
+/// First encounters and learning-stage reviews prefer <see cref="New"/>. Same-day repeats
+/// use <see cref="Review"/> with a choice direction independent of the displayed group.
 /// </summary>
 public enum VocabGenerationMode
 {
@@ -36,7 +35,8 @@ public sealed record VocabQuestionSpec(
     string MeaningId,
     string? UnitId,
     VocabGenerationMode Mode,
-    VocabQuestionRelation? Relation = null);
+    VocabQuestionRelation? Relation = null,
+    VocabQuestionDirection? Choice = null);
 
 public sealed record VocabQuestionRelation(string SourceWordId, string Type,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]

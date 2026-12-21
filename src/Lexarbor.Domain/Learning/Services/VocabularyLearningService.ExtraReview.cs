@@ -22,12 +22,21 @@ public sealed partial class VocabularyLearningService
             if (batch?.CompletedAt is not null) return ReviewBatchDone(batch);
 
             var now = DateTimeOffset.UtcNow;
-            // Today's unfinished review-group cards stay in their group, so a card is not rated twice on one day.
+            // An early check-in must not take an unfinished word out of its daily group.
+            var openNew = (today.Tasks?.NewWords ?? []).Select(word => word.WordKey)
+                .Except(today.Tasks?.LearnedWords ?? []).ToHashSet(StringComparer.Ordinal);
             var paused = (await ReadPausedCardKeysAsync(plan.StudentId, cancellationToken).ConfigureAwait(false))
-                .Union(OpenReviewCards(today)).ToHashSet();
+                .Union(OpenReviewCards(today))
+                .Union((today.Tasks?.NewKeys ?? []).Where(key => openNew.Contains(key.WordKey))).ToHashSet();
             if (batch is null)
             {
                 batch = new VocabReviewBatch { Id = requestedId ?? Guid.NewGuid(), Target = plan.DailyNewWords * 2 };
+                // Start with today's weakest new words, once per spelling, before the due-time scan.
+                batch.Cards.AddRange((today.Tasks?.Practice ?? [])
+                    .Where(item => item.IsNew && item.Complete && !item.Unavailable
+                        && (item.Misses > 0 || item.Hesitated) && !paused.Contains(item.Key))
+                    .OrderByDescending(item => item.Misses).ThenBy(item => item.Streak)
+                    .Select(item => item.Key).DistinctBy(key => key.WordKey).Take(batch.Target));
                 await FillReviewBatchAsync(plan.StudentId, batch, paused, now, cancellationToken).ConfigureAwait(false);
                 batches.Add(batch);
             }

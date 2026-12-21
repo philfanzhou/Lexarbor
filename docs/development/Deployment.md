@@ -3,6 +3,10 @@
 [Application configuration key inventory](Configuration.md)
 
 
+## Same-day practice storage
+
+[Daily practice](../api/LearnerProgress.md#same-day-practice) saves per-meaning progress in the existing plan-day JSON under `Practice`. No schema migration or client update is needed. Existing days keep completed words. If a learner answered only some meanings before the upgrade, their saved cards preserve that work while the remaining meanings follow the new rules. Upgrade learner writers together. Older writers can discard practice state and score pending repeats again. Before rollback, back up learner data and let active practice days end.
+
 ## Extra review batches
 
 Upgrade all services writing learner data before enabling `extra-review` in a client. A batch is stored in the existing plan-day JSON. An older writer can discard the review batch fields when it rewrites that day. Back up learner data before rolling back a writer after clients have started batches. See the [learner progress contract](../api/LearnerProgress.md#extra-review-after-check-in).

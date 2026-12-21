@@ -1,4 +1,5 @@
 using System.Text;
+using Lexarbor.Learning.Domain.Calendar;
 using Lexarbor.Learning.Domain.Models;
 using Lexarbor.Learning.Domain.Repositories;
 using Microsoft.Extensions.Logging;
@@ -20,6 +21,7 @@ public sealed partial class VocabularyLearningService
     /// <summary>Due-card page size; the cursor advances through all pages.</summary>
     private const int ReviewScanLimit = 100;
 
+    private readonly LearningCalendar _calendar;
     private readonly ILearnerDirectory _studentRepository;
     private readonly IVocabPlanRepository _planRepository;
     private readonly IVocabPlanDayRepository _planDayRepository;
@@ -53,8 +55,10 @@ public sealed partial class VocabularyLearningService
         IOptions<VocabularyLearningOptions> options,
         ILogger<VocabularyLearningService>? logger = null,
         IVocabularyNotebookSource? notebookSource = null,
-        IVocabDailyCreditRepository? creditRepository = null)
+        IVocabDailyCreditRepository? creditRepository = null,
+        LearningCalendar? calendar = null)
     {
+        _calendar = calendar ?? LearningCalendar.Default;
         _notebookSource = notebookSource;
         _creditRepository = creditRepository;
         _studentRepository = studentRepository;
@@ -271,8 +275,17 @@ public sealed partial class VocabularyLearningService
                     await _questionRepository.MarkAnsweredAsync(question.Id, now, cancellationToken).ConfigureAwait(false);
                     await _attemptRepository.AddAsync(attempt, cancellationToken).ConfigureAwait(false);
                     await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-                    var (card, created) = await _memoryService.RecordAsync(
-                        studentId, question.WordKey, question.MeaningKey, rating, now, question.PlanId, cancellationToken).ConfigureAwait(false);
+                    var day = question.PlanId is { } planId
+                        ? await _planDayRepository.FindAsync(planId, localDate, cancellationToken).ConfigureAwait(false) : null;
+                    // Same-day practice is evidence for this session, not another FSRS interval.
+                    var key = new CardKey(question.WordKey, question.MeaningKey);
+                    var rated = day?.Tasks?.Practice.Any(item => item.Key == key) == true;
+                    var existing = rated
+                        ? await _cardRepository.FindAsync(studentId, key.WordKey, key.MeaningKey, cancellationToken).ConfigureAwait(false)
+                        : null;
+                    var (card, created) = existing is not null ? (existing, false)
+                        : await _memoryService.RecordAsync(studentId, key.WordKey, key.MeaningKey, rating, now,
+                            question.PlanId, cancellationToken).ConfigureAwait(false);
                     if (created && question.Kind is (VocabQuestionKind.New or VocabQuestionKind.Extra))
                     {
                         // The card is reviewed where it was learned; later questions never move it (#443).
@@ -281,7 +294,7 @@ public sealed partial class VocabularyLearningService
                             question.Source, question.Id, now), cancellationToken).ConfigureAwait(false);
                         await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                     }
-                    var batch = await ApplyDayProgressAsync(question, attempt, cancellationToken).ConfigureAwait(false);
+                    var batch = await ApplyDayProgressAsync(question, attempt, day, cancellationToken).ConfigureAwait(false);
                     return new VocabAnswerResult(question.Id, result, question.CorrectOptionId, rating, card.DueAt,
                         fillLetters ? question.AnswerWord : null, batch);
                 }, cancellationToken).ConfigureAwait(false);
@@ -404,15 +417,30 @@ public sealed partial class VocabularyLearningService
         }
     }
 
-    private async Task<VocabExtraBatchSnapshot?> ApplyDayProgressAsync(VocabIssuedQuestion question, VocabAttempt attempt, CancellationToken cancellationToken)
+    private async Task<VocabExtraBatchSnapshot?> ApplyDayProgressAsync(VocabIssuedQuestion question, VocabAttempt attempt, VocabPlanDay? day, CancellationToken cancellationToken)
     {
         if (question.PlanId is not { } planId) return null;
+        if (day?.Tasks is { LegacyDay: false } tasks && tasks.QuestionIds.Contains(question.Id)
+            && question.Kind is VocabQuestionKind.New or VocabQuestionKind.Review)
+        {
+            var key = new CardKey(question.WordKey, question.MeaningKey);
+            var practice = tasks.Practice.Find(item => item.Key == key);
+            if (practice is null)
+            {
+                practice = new VocabDailyPractice { Key = key, IsNew = question.Kind == VocabQuestionKind.New, FirstQuestionId = question.Id };
+                tasks.Practice.Add(practice);
+            }
+            practice.Record(tasks.Practice.Sum(item => item.Answers) + 1, question.Direction, attempt.Rating);
+            if (practice.Complete)
+                await FinishPracticeAsync(day, practice, question.StudentId, cancellationToken).ConfigureAwait(false);
+            await SaveDailyAsync(day, true, question.StudentId, cancellationToken).ConfigureAwait(false);
+            return null;
+        }
         if (question.Kind == VocabQuestionKind.Review)
         {
             var batch = await RecordExtraReviewAsync(planId, question, attempt, cancellationToken).ConfigureAwait(false);
             if (batch is not null) return batch;
         }
-        var day = await _planDayRepository.FindAsync(planId, attempt.LocalDate, cancellationToken).ConfigureAwait(false);
         var exists = day is not null;
         var learning = question.Kind is VocabQuestionKind.New or VocabQuestionKind.Extra;
         if (day is null or { Tasks: null, CompletedAt: null })
@@ -443,8 +471,8 @@ public sealed partial class VocabularyLearningService
             var key = new CardKey(question.WordKey, question.MeaningKey);
             if (day.DueInScope.Contains(key) && !day.ReviewedInScope.Contains(key))
                 day.ReviewedInScope.Add(key);
-            if (day.Tasks is { } tasks && tasks.FillReviews.Contains(key) && !tasks.FillReviewed.Contains(key))
-                tasks.FillReviewed.Add(key);
+            if (day.Tasks is { } legacy && legacy.FillReviews.Contains(key) && !legacy.FillReviewed.Contains(key))
+                legacy.FillReviewed.Add(key);
         }
 
         await SaveDailyAsync(day, exists, question.StudentId, cancellationToken).ConfigureAwait(false);
@@ -772,14 +800,20 @@ public sealed partial class VocabularyLearningService
                     if (linked is not null) return (linkedRequest, linked);
                 }
             }
-            var question = await _questionGenerator.CreateAsync(request, cancellationToken).ConfigureAwait(false);
-            if (question is null && request.UnitId is not null)
-            {
-                request = request with { UnitId = null };
-                question = await _questionGenerator.CreateAsync(request, cancellationToken).ConfigureAwait(false);
-            }
-            return (request, question);
+            return await GenerateWithUnitFallbackAsync(request, cancellationToken).ConfigureAwait(false);
         }
+    }
+
+    private async Task<(VocabQuestionSpec Request, VocabGeneratedQuestion? Question)> GenerateWithUnitFallbackAsync(
+        VocabQuestionSpec request, CancellationToken cancellationToken)
+    {
+        var question = await _questionGenerator.CreateAsync(request, cancellationToken).ConfigureAwait(false);
+        if (question is null && request.UnitId is not null)
+        {
+            request = request with { UnitId = null };
+            question = await _questionGenerator.CreateAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        return (request, question);
     }
 
     private static bool IsTarget(VocabularyPlanScopeEntry location, VocabQuestionSpec request) =>
@@ -801,6 +835,7 @@ public sealed partial class VocabularyLearningService
         var fillLetters = direction.IsSpelling();
         // The adapter validates the provider contract; these guards keep an impossible shape out of storage.
         if (!Enum.IsDefined(direction)
+            || (spec.Choice is { } choice && direction != choice)
             || (spec.Mode == VocabGenerationMode.New && direction != VocabQuestionDirection.EnglishToChinese)
             || (direction.IsLinked() && (kind != VocabQuestionKind.Review || spec.Relation is null))
             || (fillLetters && (generated.Options.Count != 0 || generated.Pattern is not { Count: > 0 } || string.IsNullOrEmpty(generated.AnswerWord))))

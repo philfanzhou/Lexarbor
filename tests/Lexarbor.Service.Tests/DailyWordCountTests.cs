@@ -55,7 +55,7 @@ public sealed class DailyWordCountTests : IAsyncDisposable
 
         // Unfinished daily words remain optional work after the check-in. p1 is in today's learning group
         // and was already credited by unit practice, so only p2 adds to the count.
-        for (var n = 0; n < 2; n++) await learner.AnswerAsync(await learner.NextNewAsync());
+        await learner.FinishGroupAsync();
         Assert.Equal((4, 2, true), Count(await learner.TodayAsync()));
     }
 
@@ -96,7 +96,7 @@ public sealed class DailyWordCountTests : IAsyncDisposable
     {
         var learner = await LearnerAsync();
         await learner.CreatePlanAsync(dailyNewWords: 2);
-        for (var n = 0; n < 2; n++) await learner.AnswerAsync(await learner.NextNewAsync());
+        await learner.FinishGroupAsync();
         Assert.Equal((2, 2, true), Count(await learner.TodayAsync()));
         // Extra learning (legacy API) adds the words it teaches.
         for (var n = 0; n < 2; n++) await learner.AnswerAsync(await learner.NextExtraAsync());
@@ -272,6 +272,17 @@ public sealed class DailyWordCountTests : IAsyncDisposable
             return session;
         }
 
+        public async Task FinishGroupAsync(string mode = "new")
+        {
+            for (var i = 0; i < 300; i++)
+            {
+                var next = await NextAsync(mode);
+                if (next.GetProperty("status").GetString() != "question") return;
+                await AnswerAsync(next);
+            }
+            Assert.Fail("Daily questions did not terminate.");
+        }
+
         public Task<JsonElement> NextNewAsync() => NextAsync("new");
         public Task<JsonElement> NextReviewAsync() => NextAsync("review");
         public Task<JsonElement> NextExtraAsync() => NextAsync("extra");
@@ -352,7 +363,8 @@ public sealed class DailyWordCountTests : IAsyncDisposable
             throw new NotSupportedException();
 
         public Task<VocabGeneratedQuestion?> GetLearningQuestionAsync(CatalogLearningQuestionRequest request, CancellationToken cancellationToken) =>
-            Task.FromResult<VocabGeneratedQuestion?>(new(VocabQuestionDirection.EnglishToChinese, request.WordId,
+            Task.FromResult<VocabGeneratedQuestion?>(new(request.Types is ["ChineseToEnglish"]
+                    ? VocabQuestionDirection.ChineseToEnglish : VocabQuestionDirection.EnglishToChinese, request.WordId,
                 [new("right", true), new("wrong one", false), new("wrong two", false), new("wrong three", false)]));
     }
 

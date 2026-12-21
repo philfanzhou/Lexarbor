@@ -14,6 +14,7 @@ public sealed class VocabDailyTasks
     public List<string> LearnedWords { get; set; } = [];
     public List<CardKey> FillReviews { get; set; } = [];
     public List<CardKey> FillReviewed { get; set; } = [];
+    public List<VocabDailyPractice> Practice { get; set; } = [];
     public List<Guid> QuestionIds { get; set; } = [];
 
     public static int WordCount(IEnumerable<CardKey> keys) => keys.Select(key => key.WordKey).Distinct(StringComparer.Ordinal).Count();

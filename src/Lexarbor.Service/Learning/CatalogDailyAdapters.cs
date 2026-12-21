@@ -165,6 +165,7 @@ public sealed class CatalogQuestionGenerator : IVocabularyQuestionGenerator
             mode,
             spec.UnitId,
             SameEntryKind: true,
-            spec.Mode == VocabGenerationMode.Review ? spec.Relation : null), cancellationToken);
+            spec.Mode == VocabGenerationMode.Review ? spec.Relation : null,
+            Types: spec.Choice is { } choice ? [choice.ToString()] : null), cancellationToken);
     }
 }
