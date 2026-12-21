@@ -107,16 +107,19 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
         Assert.Equal(2, await learner.RatingCountAsync());
     }
 
-    [Fact]
-    public async Task DifferentMeaningsShareOneWordCreditAfterBothFinish()
+    [Theory]
+    [InlineData(false, 6)]
+    [InlineData(true, 4)]
+    public async Task DifferentMeaningsShareOneWordCreditAfterBothFinish(bool upgradeAfterFirstAnswer, int answers)
     {
         var entries = Plan("p1");
         entries.Add(entries[0] with { MeaningId = "p1-m2", Meaning = "second meaning", MeaningKey = "second meaning" });
         var learner = await LearnerAsync(new SourceCatalog(entries), dailyNewWords: 1);
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < answers; i++)
         {
             Assert.False((await learner.TodayAsync()).GetProperty("dayCompleted").GetBoolean());
             await learner.AnswerAsync(await learner.NextNewAsync());
+            if (i == 0 && upgradeAfterFirstAnswer) await learner.RestorePrePracticeSnapshotAsync();
         }
         var today = await learner.TodayAsync();
         Assert.True(today.GetProperty("dayCompleted").GetBoolean());
@@ -514,6 +517,17 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
             var option = question.GetProperty("options")[wrong ? 1 : 0].GetProperty("optionId").GetGuid();
             return await Data(await client.PostAsJsonAsync($"/learning/v1/api/vocabulary/questions/{question.GetProperty("id").GetGuid()}/answer",
                 new { studentId = student, optionId = option, elapsedMs = 800, localDate = Today, tzOffsetMinutes = 0 }, Ct));
+        }
+
+        public async Task RestorePrePracticeSnapshotAsync()
+        {
+            await using var db = Open();
+            var plan = await db.VocabPlans.AsNoTracking().SingleAsync(row => row.StudentId == student, Ct);
+            var day = await db.VocabPlanDays.SingleAsync(row => row.PlanId == plan.Id && row.LocalDate == Day, Ct);
+            var snapshot = System.Text.Json.Nodes.JsonNode.Parse(day.DailyTasks!)!.AsObject();
+            Assert.True(snapshot.Remove(nameof(VocabDailyTasks.Practice)));
+            day.DailyTasks = snapshot.ToJsonString();
+            await db.SaveChangesAsync(Ct);
         }
 
         public async Task<int> RatingCountAsync()

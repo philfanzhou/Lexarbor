@@ -431,7 +431,8 @@ public sealed partial class VocabularyLearningService
                 tasks.Practice.Add(practice);
             }
             practice.Record(tasks.Practice.Sum(item => item.Answers) + 1, question.Direction, attempt.Rating);
-            if (practice.Complete) FinishPractice(day, practice);
+            if (practice.Complete)
+                await FinishPracticeAsync(day, practice, question.StudentId, cancellationToken).ConfigureAwait(false);
             await SaveDailyAsync(day, true, question.StudentId, cancellationToken).ConfigureAwait(false);
             return null;
         }

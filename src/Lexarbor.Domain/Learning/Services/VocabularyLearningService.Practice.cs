@@ -4,16 +4,24 @@ namespace Lexarbor.Learning.Domain.Services;
 
 public sealed partial class VocabularyLearningService
 {
-    private static void FinishPractice(VocabPlanDay day, VocabDailyPractice item)
+    private async Task FinishPracticeAsync(VocabPlanDay day, VocabDailyPractice item, Guid studentId,
+        CancellationToken cancellationToken)
     {
         var tasks = day.Tasks!;
         if (item.IsNew)
         {
             var word = item.Key.WordKey;
             if (tasks.LearnedWords.Contains(word)) return;
-            // All meanings share one progress slot. An expired first question can still be reissued.
-            if (tasks.NewKeys.Where(key => key.WordKey == word)
-                .Any(key => !tasks.Practice.Any(other => other.Key == key && other.Complete))) return;
+            var meanings = tasks.Practice.Where(other => other.Key.WordKey == word).ToList();
+            if (meanings.Any(other => !other.Complete)) return;
+            // A meaning answered before the upgrade already has a card but no practice entry.
+            // An unanswered or expired first question has neither and must still be served.
+            var missing = tasks.NewKeys.Where(key => key.WordKey == word).Except(meanings.Select(other => other.Key)).ToList();
+            if (missing.Count > 0)
+            {
+                var existing = await _cardRepository.FindExistingKeysAsync(studentId, missing, cancellationToken).ConfigureAwait(false);
+                if (!missing.All(existing.Contains)) return;
+            }
             tasks.LearnedWords.Add(word);
             day.NewWordsLearned++;
         }
@@ -101,7 +109,7 @@ public sealed partial class VocabularyLearningService
 
             // The target is no longer available. Preserve the completed first pass.
             item.Unavailable = true;
-            FinishPractice(day, item);
+            await FinishPracticeAsync(day, item, plan.StudentId, cancellationToken).ConfigureAwait(false);
             return null;
         }
     }
