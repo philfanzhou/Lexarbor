@@ -31,11 +31,11 @@ public sealed partial class VocabularyLearningService
             if (batch is null)
             {
                 batch = new VocabReviewBatch { Id = requestedId ?? Guid.NewGuid(), Target = plan.DailyNewWords * 2 };
-                // Start with today's weakest new words, once per spelling, before the due-time scan.
+                // Start with unresolved misses in either group, once per spelling, before the due-time scan.
                 batch.Cards.AddRange((today.Tasks?.Practice ?? [])
-                    .Where(item => item.IsNew && item.Complete && !item.Unavailable
+                    .Where(item => item.Complete && !item.Unavailable
                         && (item.Misses > 0 || item.Hesitated) && !paused.Contains(item.Key))
-                    .OrderByDescending(item => item.Misses).ThenBy(item => item.Streak)
+                    .OrderBy(item => item.Streak != 0).ThenByDescending(item => item.Misses).ThenBy(item => item.Streak)
                     .Select(item => item.Key).DistinctBy(key => key.WordKey).Take(batch.Target));
                 await FillReviewBatchAsync(plan.StudentId, batch, paused, now, cancellationToken).ConfigureAwait(false);
                 batches.Add(batch);

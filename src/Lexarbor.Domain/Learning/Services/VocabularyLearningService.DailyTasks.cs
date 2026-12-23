@@ -10,25 +10,33 @@ public sealed partial class VocabularyLearningService
     private static int LearningCompleted(VocabPlanDay day) => day.Tasks is null or { LegacyDay: true } ? day.NewWordsLearned :
         Math.Min(day.NewWordsLearned, day.Tasks.NewRequired) + VocabDailyTasks.CompletedWords(day.Tasks.FillReviews, day.Tasks.FillReviewed);
 
-    /// <summary>The words assigned to the day across both groups.</summary>
-    private static int DailyWordTarget(VocabPlanDay day) => LearningRequired(day) + ReviewRequired(day);
+    // A daily word is one assigned question, including each scheduled repeat.
+    private static int DailyWordTarget(VocabPlanDay day)
+    {
+        if (day.Tasks is not { LegacyDay: false } tasks) return LearningRequired(day) + ReviewRequired(day);
+        var started = tasks.Practice.Select(item => item.Key).ToHashSet();
+        var target = tasks.Practice.Sum(item => item.Complete ? item.Answers : VocabDailyPractice.RequiredAnswers(item.IsNew));
+        if (day.NewWordsLearned < tasks.NewRequired)
+            target += tasks.NewKeys.Except(started).Count(key => !tasks.LearnedWords.Contains(key.WordKey))
+                * VocabDailyPractice.RequiredAnswers(true);
+        target += OpenReviewCards(day).Except(started).Count() * VocabDailyPractice.RequiredAnswers(false);
+        return target + PreviousCompletions(day, tasks);
+    }
 
-    /// <summary>
-    /// Distinct words credited on the day: finished words of both groups, new words learned that day
-    /// (including extra learning) and the credits of other sources. Uncapped. Legacy days keep their group counts.
-    /// </summary>
-    private static int DailyWordCount(VocabPlanDay day, IEnumerable<string> credits)
+    // Days saved before practice existed have finished words with no question history.
+    private static int PreviousCompletions(VocabPlanDay day, VocabDailyTasks tasks)
+    {
+        var started = tasks.Practice.Select(item => item.Key.WordKey).ToHashSet(StringComparer.Ordinal);
+        return tasks.NewKeys.Select(key => key.WordKey).Intersect(tasks.LearnedWords).Except(started).Count()
+            + tasks.FillReviewed.Concat(day.ReviewedInScope).Select(key => key.WordKey).Except(started).Count();
+    }
+
+    private static int DailyWordCount(VocabPlanDay day, IReadOnlyCollection<string> credits)
     {
         if (day.Tasks is not { LegacyDay: false } tasks) return LearningCompleted(day) + ReviewCompleted(day);
-        var words = new HashSet<string>(tasks.LearnedWords, StringComparer.Ordinal);
-        words.UnionWith(FinishedWords(tasks.FillReviews, tasks.FillReviewed));
-        words.UnionWith(FinishedWords(day.DueInScope, day.ReviewedInScope));
-        words.UnionWith(credits);
-        // Words learned before the day had its tasks are in NewWordsLearned but not in LearnedWords.
-        return words.Count + Math.Max(0, Math.Min(day.NewWordsLearned, tasks.NewRequired) - tasks.LearnedWords.Count);
-
-        static IEnumerable<string> FinishedWords(IEnumerable<CardKey> required, IReadOnlyCollection<CardKey> completed) =>
-            required.GroupBy(key => key.WordKey, StringComparer.Ordinal).Where(word => word.All(completed.Contains)).Select(word => word.Key);
+        var extra = tasks.LearnedWords.Except(tasks.NewKeys.Select(key => key.WordKey));
+        return tasks.Practice.Sum(item => item.Answers) + PreviousCompletions(day, tasks)
+            + extra.Union(credits).Count();
     }
 
     /// <summary>
@@ -50,6 +58,15 @@ public sealed partial class VocabularyLearningService
     {
         var day = await _planDayRepository.FindAsync(plan.Id, date, cancellationToken).ConfigureAwait(false);
         var exists = day is not null;
+        if (day?.Tasks is { LegacyDay: false, FixedPractice: false } previous)
+        {
+            // The old scheduler could still require repetitions after three or two answers.
+            // Settle those entries once so an upgrade cannot leave an unfinishable group.
+            foreach (var item in previous.Practice.Where(item => item.Complete))
+                await FinishPracticeAsync(day, item, plan.StudentId, cancellationToken).ConfigureAwait(false);
+            previous.FixedPractice = true;
+            return (day, true, true);
+        }
         if (day is not null && (day.Tasks is not null || day.CompletedAt is not null)) return (day, true, false);
         var now = DateTimeOffset.UtcNow;
         day ??= new VocabPlanDay
@@ -60,7 +77,7 @@ public sealed partial class VocabularyLearningService
             CreatedAt = now,
             UpdatedAt = now,
         };
-        var tasks = new VocabDailyTasks();
+        var tasks = new VocabDailyTasks { FixedPractice = true };
         try
         {
             var planScope = await ReadScopeAsync(plan, cancellationToken).ConfigureAwait(false);

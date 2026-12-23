@@ -71,7 +71,7 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
         Assert.Equal("p2", repeat.GetProperty("question").GetProperty("prompt").GetString());
         await learner.AnswerAsync(repeat);
         await learner.FinishGroupAsync();
-        Assert.Equal(4, Assert.Single((await learner.TasksAsync()).Practice, item => item.Key.WordKey == "p2").Answers);
+        Assert.Equal(3, Assert.Single((await learner.TasksAsync()).Practice, item => item.Key.WordKey == "p2").Answers);
         var extra = await learner.NextExtraReviewAsync(Guid.NewGuid());
         Assert.Equal("p2", extra.GetProperty("question").GetProperty("prompt").GetString());
         await learner.AnswerAsync(extra);
@@ -94,23 +94,59 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task RepeatedMissesStopAtEightAndFourAndDoNotMultiplyMemoryUpdates()
+    public async Task RepeatedMissesStopAtThreeAndTwoAndDoNotMultiplyMemoryUpdates()
     {
         var learner = await LearnerAsync(new SourceCatalog(Plan("p1")), dailyNewWords: 1);
-        for (var i = 0; i < 8; i++) await learner.AnswerAsync(await learner.NextNewAsync(), wrong: true);
+        for (var i = 0; i < 3; i++)
+        {
+            var next = await learner.NextNewAsync();
+            await learner.AnswerAsync(next, wrong: true);
+            await learner.AnswerAsync(next, wrong: true);
+            AssertProgress(await learner.TodayAsync(), i + 1, 3);
+        }
         Assert.True((await learner.TodayAsync()).GetProperty("dayCompleted").GetBoolean());
         Assert.Equal("done", (await learner.NextNewAsync()).GetProperty("status").GetString());
         learner.NextDay();
-        for (var i = 0; i < 4; i++) await learner.AnswerAsync(await learner.NextReviewAsync(), wrong: true);
+        for (var i = 0; i < 2; i++)
+        {
+            await learner.AnswerAsync(await learner.NextReviewAsync(), unknown: true);
+            AssertProgress(await learner.TodayAsync(), i + 1, 2);
+        }
         Assert.True((await learner.TodayAsync()).GetProperty("dayCompleted").GetBoolean());
         Assert.Equal("done", (await learner.NextReviewAsync()).GetProperty("status").GetString());
         Assert.Equal(2, await learner.RatingCountAsync());
     }
 
+    private static void AssertProgress(JsonElement today, int answered, int target)
+    {
+        var progress = today.GetProperty("dailyWords");
+        Assert.Equal(answered, progress.GetProperty("counted").GetInt32());
+        Assert.Equal(target, progress.GetProperty("target").GetInt32());
+    }
+
+    [Theory]
+    [InlineData(false, false, ReviewRating.Good)]
+    [InlineData(true, false, ReviewRating.Hard)]
+    [InlineData(false, true, ReviewRating.Again)]
+    [InlineData(true, true, ReviewRating.Again)]
+    public async Task DailyGradeRevisesOneEventFromTheOriginalCard(bool secondMiss, bool lastMiss, ReviewRating expected)
+    {
+        var learner = await LearnerAsync(new SourceCatalog(Plan("p1")), dailyNewWords: 1);
+        await learner.AnswerAsync(await learner.NextNewAsync());
+        await learner.AnswerAsync(await learner.NextNewAsync(), wrong: secondMiss);
+        var final = await learner.NextNewAsync();
+        await learner.AnswerAsync(final, wrong: lastMiss);
+        await learner.AnswerAsync(final, wrong: !lastMiss);
+        await learner.AssertScheduleAsync(expected);
+        await learner.AnswerAsync(await learner.NextExtraReviewAsync(Guid.NewGuid()), wrong: true);
+        await learner.AssertScheduleAsync(expected);
+        AssertProgress(await learner.TodayAsync(), 4, 3);
+    }
+
     [Theory]
     [InlineData(false, 6)]
     [InlineData(true, 4)]
-    public async Task DifferentMeaningsShareOneWordCreditAfterBothFinish(bool upgradeAfterFirstAnswer, int answers)
+    public async Task DifferentMeaningsCountEachAnswerAndFinishTogether(bool upgradeAfterFirstAnswer, int answers)
     {
         var entries = Plan("p1");
         entries.Add(entries[0] with { MeaningId = "p1-m2", Meaning = "second meaning", MeaningKey = "second meaning" });
@@ -123,8 +159,21 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
         }
         var today = await learner.TodayAsync();
         Assert.True(today.GetProperty("dayCompleted").GetBoolean());
-        Assert.Equal(1, today.GetProperty("dailyWords").GetProperty("counted").GetInt32());
+        AssertProgress(today, upgradeAfterFirstAnswer ? 3 : 6, upgradeAfterFirstAnswer ? 3 : 6);
         Assert.Equal(2, await learner.RatingCountAsync());
+    }
+
+    [Fact]
+    public async Task UpgradeSettlesAnOldOpenWordWithoutRequiringExtraAnswers()
+    {
+        var learner = await LearnerAsync(new SourceCatalog(Plan("p1")), dailyNewWords: 1);
+        for (var i = 0; i < 3; i++) await learner.AnswerAsync(await learner.NextNewAsync(), wrong: true);
+        await learner.RestoreOpenWordAsync();
+        var today = await learner.TodayAsync();
+        AssertProgress(today, 3, 3);
+        Assert.True(today.GetProperty("dayCompleted").GetBoolean());
+        Assert.Equal("done", (await learner.NextNewAsync()).GetProperty("status").GetString());
+        Assert.Equal(1, await learner.RatingCountAsync());
     }
 
     [Fact]
@@ -228,7 +277,7 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
     [Theory]
     [InlineData(0, 25)]
     [InlineData(25, 50)]
-    public async Task ExtraReviewCountsDistinctLearnedWordsAndLeavesDailyProgressIntact(int priorWords, int required)
+    public async Task ExtraReviewAddsCreditWithoutChangingTheDailyTarget(int priorWords, int required)
     {
         var learner = await LearnerAsync(new SourceCatalog(Plan(Enumerable.Range(0, 52).Select(n => $"plan{n:D2}").ToArray())), dailyNewWords: 25);
         if (priorWords > 0)
@@ -236,8 +285,23 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
             await learner.FinishGroupAsync();
             learner.NextDay();
         }
-        await learner.FinishGroupAsync();
-        await learner.FinishGroupAsync("review");
+        var total = 75 + priorWords * 2;
+        AssertProgress(await learner.TodayAsync(), 0, total);
+        var reviewing = false;
+        for (var i = 0; i < total; i++)
+        {
+            var next = reviewing ? await learner.NextReviewAsync() : await learner.NextNewAsync();
+            if (!reviewing && next.GetProperty("status").GetString() == "done")
+            {
+                reviewing = true;
+                next = await learner.NextReviewAsync();
+            }
+            Assert.Equal("question", next.GetProperty("status").GetString());
+            await learner.AnswerAsync(next, wrong: i % 5 == 1, unknown: i % 5 == 2, elapsedMs: i % 5 == 3 ? 12000 : 800);
+            var progress = await learner.TodayAsync();
+            AssertProgress(progress, i + 1, total);
+            Assert.Equal(i + 1 == total, progress.GetProperty("dayCompleted").GetBoolean());
+        }
         var before = await learner.TodayAsync();
         Assert.True(before.GetProperty("dayCompleted").GetBoolean());
         Assert.Equal(50, before.GetProperty("extraReviewBatchSize").GetInt32());
@@ -267,6 +331,7 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
         var done = await learner.NextExtraReviewAsync(batchId);
         Assert.Equal("extra-batch-completed", done.GetProperty("reason").GetString());
         var after = await learner.TodayAsync();
+        AssertProgress(after, total + required, total);
         Assert.Equal(before.GetProperty("newWords").GetRawText(), after.GetProperty("newWords").GetRawText());
         Assert.Equal(before.GetProperty("learning").GetRawText(), after.GetProperty("learning").GetRawText());
         Assert.Equal(before.GetProperty("completedAt").GetString(), after.GetProperty("completedAt").GetString());
@@ -511,12 +576,26 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
 
         public Task<JsonElement> NextExtraAsync() => NextAsync("extra");
 
-        public async Task<JsonElement> AnswerAsync(JsonElement next, bool wrong = false)
+        public async Task<JsonElement> AnswerAsync(JsonElement next, bool wrong = false, bool unknown = false, int elapsedMs = 800)
         {
             var question = next.GetProperty("question");
             var option = question.GetProperty("options")[wrong ? 1 : 0].GetProperty("optionId").GetGuid();
             return await Data(await client.PostAsJsonAsync($"/learning/v1/api/vocabulary/questions/{question.GetProperty("id").GetGuid()}/answer",
-                new { studentId = student, optionId = option, elapsedMs = 800, localDate = Today, tzOffsetMinutes = 0 }, Ct));
+                new { studentId = student, optionId = unknown ? (Guid?)null : option, unknown, elapsedMs, localDate = Today, tzOffsetMinutes = 0 }, Ct));
+        }
+
+        public async Task RestoreOpenWordAsync()
+        {
+            await using var db = Open();
+            var plan = await db.VocabPlans.AsNoTracking().SingleAsync(row => row.StudentId == student, Ct);
+            var day = await db.VocabPlanDays.SingleAsync(row => row.PlanId == plan.Id && row.LocalDate == Day, Ct);
+            var snapshot = System.Text.Json.Nodes.JsonNode.Parse(day.DailyTasks!)!.AsObject();
+            snapshot.Remove(nameof(VocabDailyTasks.FixedPractice));
+            snapshot[nameof(VocabDailyTasks.LearnedWords)] = new System.Text.Json.Nodes.JsonArray();
+            day.NewWordsLearned = 0;
+            day.CompletedAt = null;
+            day.DailyTasks = snapshot.ToJsonString();
+            await db.SaveChangesAsync(Ct);
         }
 
         public async Task RestorePrePracticeSnapshotAsync()
@@ -528,6 +607,19 @@ public sealed class DailySourceRulesTests : IAsyncDisposable
             Assert.True(snapshot.Remove(nameof(VocabDailyTasks.Practice)));
             day.DailyTasks = snapshot.ToJsonString();
             await db.SaveChangesAsync(Ct);
+        }
+
+        public async Task AssertScheduleAsync(ReviewRating rating)
+        {
+            await using var db = Open();
+            var card = await db.MemoryCards.SingleAsync(row => row.StudentId == student, Ct);
+            var log = await db.MemoryReviewLogs.SingleAsync(row => row.StudentId == student, Ct);
+            Assert.Equal((int)rating, log.Rating);
+            Assert.Equal(1, card.Reps);
+            Assert.Equal(log.DueAfter, card.DueAt);
+            Assert.Equal(log.StabilityAfter, card.Stability);
+            Assert.Equal(log.DifficultyAfter, card.Difficulty);
+            Assert.Equal(log.ReviewedAt, card.LastReviewedAt);
         }
 
         public async Task<int> RatingCountAsync()
