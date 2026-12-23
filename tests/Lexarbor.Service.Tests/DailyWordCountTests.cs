@@ -14,7 +14,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Lexarbor.Service.Tests;
 
 /// <summary>
-/// The daily word count: distinct words from the day's two groups, extra batches and correct unit practice
+/// The daily word count: each answered question from the day's two groups, extra batches and correct unit practice
 /// answers. A day with assigned words is checked in once the count reaches the words assigned to it.
 /// </summary>
 public sealed class DailyWordCountTests : IAsyncDisposable
@@ -34,29 +34,29 @@ public sealed class DailyWordCountTests : IAsyncDisposable
     public async Task CorrectUnitPracticeAnswersCheckTheDayInAndRemainingDailyWordsStillCount()
     {
         var learner = await LearnerAsync();
-        await learner.CreatePlanAsync(dailyNewWords: 2);
-        Assert.Equal((0, 2, false), Count(await learner.TodayAsync()));
+        await learner.CreatePlanAsync(dailyNewWords: 1);
+        Assert.Equal((0, 3, false), Count(await learner.TodayAsync()));
 
         var practice = await learner.StartPracticeAsync(Guid.NewGuid());
         await learner.AnswerPracticeAsync(practice, "p1", correct: true);
-        Assert.Equal((1, 2, false), Count(await learner.TodayAsync()));
+        Assert.Equal((1, 3, false), Count(await learner.TodayAsync()));
         var u1 = await learner.AnswerPracticeAsync(practice, "u1", correct: false);
         await learner.AnswerPracticeAsync(practice, "u2", correct: true);
         Assert.Equal(2, await learner.CreditedAsync());
-        Assert.NotNull(await learner.CompletedAtAsync());
-        Assert.Equal((2, 2, true), Count(await learner.TodayAsync()));
+        Assert.Null(await learner.CompletedAtAsync());
+        Assert.Equal((2, 3, false), Count(await learner.TodayAsync()));
 
         // A replayed answer and the wrong first pass credit nothing more; the retry's correct answer does.
         await learner.ReplayAsync(practice, u1);
         Assert.Equal(2, await learner.CreditedAsync());
         var retry = await learner.RetryAsync(practice, 2);
         await learner.AnswerPracticeAsync(retry, "u1", correct: true);
-        Assert.Equal((3, 2, true), Count(await learner.TodayAsync()));
+        Assert.Equal((3, 3, true), Count(await learner.TodayAsync()));
 
-        // Unfinished daily words remain optional work after the check-in. p1 is in today's learning group
-        // and was already credited by unit practice, so only p2 adds to the count.
+        // Three assigned answers on p1 still count after its unit practice credit.
+        Assert.NotNull(await learner.CompletedAtAsync());
         await learner.FinishGroupAsync();
-        Assert.Equal((4, 2, true), Count(await learner.TodayAsync()));
+        Assert.Equal((6, 3, true), Count(await learner.TodayAsync()));
     }
 
     [Fact]
@@ -67,28 +67,28 @@ public sealed class DailyWordCountTests : IAsyncDisposable
         await learner.AnswerPracticeAsync(practice, "p1", correct: true);
         Assert.Equal(1, await learner.CreditedAsync());
 
-        await learner.CreatePlanAsync(dailyNewWords: 2);
-        Assert.Equal((1, 2, false), Count(await learner.TodayAsync()));
+        await learner.CreatePlanAsync(dailyNewWords: 1);
+        Assert.Equal((1, 3, false), Count(await learner.TodayAsync()));
 
         var replaced = await learner.StartPracticeAsync(Guid.NewGuid(), previous: practice);
         await learner.AnswerPracticeAsync(replaced, "p1", correct: true);
-        Assert.Equal((1, 2, false), Count(await learner.TodayAsync()));
+        Assert.Equal((1, 3, false), Count(await learner.TodayAsync()));
         await learner.AnswerPracticeAsync(replaced, "u1", correct: true);
-        Assert.Equal((2, 2, true), Count(await learner.TodayAsync()));
+        Assert.Equal((2, 3, false), Count(await learner.TodayAsync()));
     }
 
     [Fact]
     public async Task UnitPracticeOnTheNextDayCountsForThatDayOnly()
     {
         var learner = await LearnerAsync();
-        await learner.CreatePlanAsync(dailyNewWords: 2);
+        await learner.CreatePlanAsync(dailyNewWords: 1);
         var practice = await learner.StartPracticeAsync(Guid.NewGuid());
         await learner.AnswerPracticeAsync(practice, "p1", correct: true);
-        Assert.Equal((1, 2, false), Count(await learner.TodayAsync()));
+        Assert.Equal((1, 3, false), Count(await learner.TodayAsync()));
 
         learner.NextDay();
         await learner.AnswerPracticeAsync(practice, "u1", correct: true);
-        Assert.Equal((1, 2, false), Count(await learner.TodayAsync()));
+        Assert.Equal((1, 3, false), Count(await learner.TodayAsync()));
     }
 
     [Fact]
@@ -97,10 +97,10 @@ public sealed class DailyWordCountTests : IAsyncDisposable
         var learner = await LearnerAsync();
         await learner.CreatePlanAsync(dailyNewWords: 2);
         await learner.FinishGroupAsync();
-        Assert.Equal((2, 2, true), Count(await learner.TodayAsync()));
+        Assert.Equal((6, 6, true), Count(await learner.TodayAsync()));
         // Extra learning (legacy API) adds the words it teaches.
         for (var n = 0; n < 2; n++) await learner.AnswerAsync(await learner.NextExtraAsync());
-        Assert.Equal((4, 2, true), Count(await learner.TodayAsync()));
+        Assert.Equal((8, 6, true), Count(await learner.TodayAsync()));
 
         learner.NextDay();
         var today = await learner.TodayAsync();
@@ -114,7 +114,7 @@ public sealed class DailyWordCountTests : IAsyncDisposable
         var counted = Count(await learner.TodayAsync()).Counted;
         Assert.Equal(target, counted);
 
-        // Extra review words that today's groups did not include are added once each.
+        // Each distinct extra review word is added once, even after assigned practice.
         var batchId = Guid.NewGuid();
         var reviewed = new HashSet<string>();
         while (true)
@@ -126,7 +126,7 @@ public sealed class DailyWordCountTests : IAsyncDisposable
         }
         var groups = await learner.TodayWordsAsync();
         Assert.NotEmpty(reviewed.Except(groups));
-        Assert.Equal(groups.Union(reviewed).Count(), Count(await learner.TodayAsync()).Counted);
+        Assert.Equal(target + reviewed.Count, Count(await learner.TodayAsync()).Counted);
         Assert.Equal(reviewed.Count, await learner.CreditedAsync());
     }
 
@@ -134,26 +134,28 @@ public sealed class DailyWordCountTests : IAsyncDisposable
     public async Task AnswersBeforeTodayIsPreparedLeaveTheCheckInToTheNextReadOfToday()
     {
         var learner = await LearnerAsync();
-        await learner.CreatePlanAsync(dailyNewWords: 2);
+        await learner.CreatePlanAsync(dailyNewWords: 1);
         var practice = await learner.StartPracticeAsync(Guid.NewGuid());
         await learner.AnswerPracticeAsync(practice, "p1", correct: true);
         await learner.AnswerPracticeAsync(practice, "u1", correct: true);
+        await learner.AnswerPracticeAsync(practice, "u2", correct: true);
         // The answers prepare no day, so they never wait for the catalog.
         Assert.Null(await learner.DayAsync());
-        Assert.Equal(2, await learner.CreditedAsync());
-        Assert.Equal((2, 2, true), Count(await learner.TodayAsync()));
+        Assert.Equal(3, await learner.CreditedAsync());
+        Assert.Equal((3, 3, true), Count(await learner.TodayAsync()));
     }
 
     [Fact]
     public async Task AnExtraLearningBatchLeavesTodaysUnlearnedNewWordsInTheirGroup()
     {
         var learner = await LearnerAsync();
-        await learner.CreatePlanAsync(dailyNewWords: 2);
+        await learner.CreatePlanAsync(dailyNewWords: 1);
         await learner.TodayAsync();
         var practice = await learner.StartPracticeAsync(Guid.NewGuid());
         await learner.AnswerPracticeAsync(practice, "p1", correct: true);
         await learner.AnswerPracticeAsync(practice, "u1", correct: true);
-        Assert.Equal((2, 2, true), Count(await learner.TodayAsync()));
+        await learner.AnswerPracticeAsync(practice, "u2", correct: true);
+        Assert.Equal((3, 3, true), Count(await learner.TodayAsync()));
 
         var group = (await learner.DayAsync())!.Tasks!.NewWords.Select(word => word.WordKey).ToHashSet();
         Assert.NotEmpty(group);
@@ -182,6 +184,9 @@ public sealed class DailyWordCountTests : IAsyncDisposable
 
         var practice = await learner.StartPracticeAsync(Guid.NewGuid());
         foreach (var word in new[] { "p1", "u1", "u2" }) await learner.AnswerPracticeAsync(practice, word, correct: true);
+        // Finish the two remaining credits without finishing the assigned review.
+        await learner.AnswerAsync(await learner.NextNewAsync());
+        await learner.AnswerAsync(await learner.NextNewAsync());
         Assert.True(Count(await learner.TodayAsync()).CheckedIn);
 
         var batchId = Guid.NewGuid();

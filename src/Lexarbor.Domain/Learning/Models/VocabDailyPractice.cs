@@ -17,11 +17,19 @@ public sealed class VocabDailyPractice
     [JsonInclude] public VocabQuestionDirection LastDirection { get; private set; }
     public bool Unavailable { get; set; }
 
-    private int MinimumAnswers => !IsNew ? 2 : Hesitated ? 4 : 3;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public MemoryCard? BeforePractice { get; set; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DateTimeOffset? RatedAt { get; set; }
+
+    public static int RequiredAnswers(bool isNew) => isNew ? 3 : 2;
 
     [JsonIgnore]
-    public bool Complete => Unavailable || Answers >= (IsNew ? 8 : 4)
-        || Answers >= MinimumAnswers + Misses && Streak >= 2;
+    public bool Complete => Unavailable || Answers >= RequiredAnswers(IsNew);
+
+    [JsonIgnore]
+    public ReviewRating OverallRating => Streak == 0 || Misses >= 2 ? ReviewRating.Again
+        : Misses > 0 || Hesitated ? ReviewRating.Hard : ReviewRating.Good;
 
     [JsonIgnore]
     public VocabQuestionDirection NextDirection => LastDirection == VocabQuestionDirection.EnglishToChinese
@@ -43,11 +51,12 @@ public sealed class VocabDailyPractice
             Hesitated |= rating == ReviewRating.Hard;
         }
 
-        var gap = rating == ReviewRating.Again ? 2 : !IsNew ? 10 : Answers switch
+        var normalGap = !IsNew ? 10 : Answers == 1 ? 4 : 9;
+        var gap = rating switch
         {
-            1 => 4,
-            2 => 9,
-            _ => 16
+            ReviewRating.Again => 2,
+            ReviewRating.Hard => Math.Max(3, normalGap / 2),
+            _ => normalGap
         };
         DueAfter = position + gap;
     }

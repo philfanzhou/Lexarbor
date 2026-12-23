@@ -4,9 +4,47 @@ namespace Lexarbor.Learning.Domain.Services;
 
 public sealed partial class VocabularyLearningService
 {
+    private async Task<(MemoryCard Card, bool Created)> RecordMemoryAsync(VocabIssuedQuestion question,
+        VocabAttempt attempt, VocabPlanDay? day, CancellationToken cancellationToken)
+    {
+        var key = new CardKey(question.WordKey, question.MeaningKey);
+        var tasks = day?.Tasks;
+        var practice = tasks?.Practice.Find(item => item.Key == key);
+        var priorRating = practice?.OverallRating;
+        var assigned = tasks is { LegacyDay: false } && tasks.QuestionIds.Contains(question.Id)
+            && question.Kind is VocabQuestionKind.New or VocabQuestionKind.Review;
+        if (assigned)
+        {
+            if (practice is null)
+            {
+                practice = new VocabDailyPractice { Key = key, IsNew = question.Kind == VocabQuestionKind.New, FirstQuestionId = question.Id };
+                tasks!.Practice.Add(practice);
+            }
+            practice.Record(tasks!.Practice.Sum(item => item.Answers) + 1, question.Direction, attempt.Rating);
+        }
+
+        if (practice is not null && priorRating.HasValue)
+        {
+            var current = await _cardRepository.FindAsync(question.StudentId, key.WordKey, key.MeaningKey, cancellationToken)
+                .ConfigureAwait(false);
+            if (current is not null)
+            {
+                // Extra review records an attempt but cannot revise an assigned grade.
+                if (assigned && priorRating != practice.OverallRating)
+                    current = await _memoryService.ReviseDailyRatingAsync(current, practice, cancellationToken).ConfigureAwait(false);
+                return (current, false);
+            }
+        }
+        return await _memoryService.RecordAsync(question.StudentId, key.WordKey, key.MeaningKey, attempt.Rating,
+            attempt.AnsweredAt, question.PlanId, cancellationToken, assigned ? practice : null).ConfigureAwait(false);
+    }
+
     private async Task FinishPracticeAsync(VocabPlanDay day, VocabDailyPractice item, Guid studentId,
         CancellationToken cancellationToken)
     {
+        // Once the last answer is recorded, no extra batch can change this event.
+        item.BeforePractice = null;
+        item.RatedAt = null;
         var tasks = day.Tasks!;
         if (item.IsNew)
         {

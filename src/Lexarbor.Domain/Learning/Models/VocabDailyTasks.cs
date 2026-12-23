@@ -3,6 +3,7 @@ namespace Lexarbor.Learning.Domain.Models;
 /// <summary>The daily assignments and their progress, including locations that could not be issued.</summary>
 public sealed class VocabDailyTasks
 {
+    public bool FixedPractice { get; set; }
     public bool LegacyDay { get; set; }
     public List<VocabExtraBatch> ExtraBatches { get; set; } = [];
     public List<VocabReviewBatch> ExtraReviewBatches { get; set; } = [];

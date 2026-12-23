@@ -277,15 +277,7 @@ public sealed partial class VocabularyLearningService
                     await _unitOfWork.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                     var day = question.PlanId is { } planId
                         ? await _planDayRepository.FindAsync(planId, localDate, cancellationToken).ConfigureAwait(false) : null;
-                    // Same-day practice is evidence for this session, not another FSRS interval.
-                    var key = new CardKey(question.WordKey, question.MeaningKey);
-                    var rated = day?.Tasks?.Practice.Any(item => item.Key == key) == true;
-                    var existing = rated
-                        ? await _cardRepository.FindAsync(studentId, key.WordKey, key.MeaningKey, cancellationToken).ConfigureAwait(false)
-                        : null;
-                    var (card, created) = existing is not null ? (existing, false)
-                        : await _memoryService.RecordAsync(studentId, key.WordKey, key.MeaningKey, rating, now,
-                            question.PlanId, cancellationToken).ConfigureAwait(false);
+                    var (card, created) = await RecordMemoryAsync(question, attempt, day, cancellationToken).ConfigureAwait(false);
                     if (created && question.Kind is (VocabQuestionKind.New or VocabQuestionKind.Extra))
                     {
                         // The card is reviewed where it was learned; later questions never move it (#443).
@@ -424,13 +416,7 @@ public sealed partial class VocabularyLearningService
             && question.Kind is VocabQuestionKind.New or VocabQuestionKind.Review)
         {
             var key = new CardKey(question.WordKey, question.MeaningKey);
-            var practice = tasks.Practice.Find(item => item.Key == key);
-            if (practice is null)
-            {
-                practice = new VocabDailyPractice { Key = key, IsNew = question.Kind == VocabQuestionKind.New, FirstQuestionId = question.Id };
-                tasks.Practice.Add(practice);
-            }
-            practice.Record(tasks.Practice.Sum(item => item.Answers) + 1, question.Direction, attempt.Rating);
+            var practice = tasks.Practice.Single(item => item.Key == key);
             if (practice.Complete)
                 await FinishPracticeAsync(day, practice, question.StudentId, cancellationToken).ConfigureAwait(false);
             await SaveDailyAsync(day, true, question.StudentId, cancellationToken).ConfigureAwait(false);

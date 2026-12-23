@@ -5,7 +5,7 @@
 
 ## Same-day practice storage
 
-[Daily practice](../api/LearnerProgress.md#same-day-practice) saves per-meaning progress in the existing plan-day JSON under `Practice`. No schema migration or client update is needed. Existing days keep completed words. If a learner answered only some meanings before the upgrade, their saved cards preserve that work while the remaining meanings follow the new rules. Upgrade learner writers together. Older writers can discard practice state and score pending repeats again. Before rollback, back up learner data and let active practice days end.
+[Daily practice](../api/LearnerProgress.md#same-day-practice) uses the existing plan-day JSON. No schema migration is needed. Upgrade all learner writers together. The first read of an older practice day settles meanings that have reached the fixed quota, keeps recorded attempts and preserves existing check-ins. Existing ratings without a saved starting card are left intact. Incomplete new practice entries retain the starting card and rating time until the last question so the same FSRS event can be revised in place. Older writers ignore this state and may request additional repeats. Back up learner data and let active practice days end before rolling back.
 
 ## Extra review batches
 

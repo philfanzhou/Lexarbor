@@ -32,7 +32,8 @@ public sealed class VocabularyMemoryService
         ReviewRating rating,
         DateTimeOffset reviewedAt,
         Guid? planId = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default,
+        VocabDailyPractice? practice = null)
     {
         if (rating == ReviewRating.Easy)
         {
@@ -54,6 +55,11 @@ public sealed class VocabularyMemoryService
                 FirstLearnedPlanId = planId,
             };
 
+            if (practice is not null)
+            {
+                practice.BeforePractice = input;
+                practice.RatedAt = reviewedAt;
+            }
             var (card, log) = _scheduler.Schedule(input, rating, reviewedAt);
             if (existing is null)
             {
@@ -76,6 +82,23 @@ public sealed class VocabularyMemoryService
                 _unitOfWork.DiscardChanges();
             }
         }
+    }
+
+    // Recompute the one daily event from the original input, never from the already scheduled card.
+    // The caller commits both corrections alongside the attempt and day, under optimistic concurrency.
+    public async Task<MemoryCard> ReviseDailyRatingAsync(MemoryCard current, VocabDailyPractice practice,
+        CancellationToken cancellationToken)
+    {
+        if (practice.BeforePractice is not { } input || practice.RatedAt is not { } at ||
+            current.LastReviewedAt != at || current.Reps != input.Reps + 1 ||
+            current.StudentId != input.StudentId || current.WordKey != input.WordKey || current.MeaningKey != input.MeaningKey)
+            return current;
+
+        var (card, log) = _scheduler.Schedule(input, practice.OverallRating, at);
+        card.Version = current.Version;
+        await _cardRepository.UpdateAsync(card, cancellationToken).ConfigureAwait(false);
+        await _logRepository.ReviseAsync(log, cancellationToken).ConfigureAwait(false);
+        return card;
     }
 
     public MemoryStage GetStage(MemoryCard? card)

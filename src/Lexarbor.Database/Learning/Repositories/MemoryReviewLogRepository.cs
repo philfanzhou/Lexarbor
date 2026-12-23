@@ -1,6 +1,7 @@
 using Lexarbor.Learning.Database.Entities;
 using Lexarbor.Learning.Domain.Models;
 using Lexarbor.Learning.Domain.Repositories;
+using Microsoft.EntityFrameworkCore;
 
 namespace Lexarbor.Learning.Database.Repositories;
 
@@ -11,6 +12,19 @@ public class MemoryReviewLogRepository : IMemoryReviewLogRepository
     public MemoryReviewLogRepository(LearningDbContext dbContext)
     {
         _dbContext = dbContext;
+    }
+
+    public async Task ReviseAsync(MemoryReviewLog log, CancellationToken cancellationToken)
+    {
+        var row = await _dbContext.MemoryReviewLogs.SingleAsync(entry =>
+            entry.StudentId == log.StudentId && entry.WordKey == log.WordKey &&
+            entry.MeaningKey == log.MeaningKey && entry.ReviewedAt == log.ReviewedAt, cancellationToken)
+            .ConfigureAwait(false);
+        row.Rating = (int)log.Rating;
+        row.StateAfter = (int?)log.StateAfter;
+        row.StabilityAfter = log.StabilityAfter;
+        row.DifficultyAfter = log.DifficultyAfter;
+        row.DueAfter = log.DueAfter;
     }
 
     public Task AddAsync(MemoryReviewLog log, CancellationToken cancellationToken = default)
