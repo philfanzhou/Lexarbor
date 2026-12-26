@@ -133,9 +133,16 @@ public sealed class AudioReadRepository(VocabularyDbContext context) : IAudioRea
                               orderby row.meaning.Id, row.Locale == AudioLocale.EnGb ? 0 : 1
                               select new
                               {
-                                  word.Id, word.Word, word.PhoneticUk, word.PhoneticUs, row.Locale,
-                                  MeaningId = row.meaning.Id, row.meaning.PartOfSpeech, row.meaning.Meaning,
-                                  Uk = row.meaning.PhoneticUk, Us = row.meaning.PhoneticUs
+                                  word.Id,
+                                  word.Word,
+                                  word.PhoneticUk,
+                                  word.PhoneticUs,
+                                  row.Locale,
+                                  MeaningId = row.meaning.Id,
+                                  row.meaning.PartOfSpeech,
+                                  row.meaning.Meaning,
+                                  Uk = row.meaning.PhoneticUk,
+                                  Us = row.meaning.PhoneticUs
                               }).Skip((int)Math.Max(0, start - wordCount)).Take(query.Size - items.Count).ToListAsync(ct);
             var bindings = (await ReadBindingsAsync(rows.Select(r => r.Id).Distinct().ToList(),
                 rows.Select(r => r.MeaningId).Distinct().ToList(), ct)).ToLookup(b => b.WordId);
