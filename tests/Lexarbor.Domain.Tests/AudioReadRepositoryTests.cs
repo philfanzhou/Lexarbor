@@ -14,6 +14,35 @@ public sealed class AudioReadRepositoryTests
 {
     private static CancellationToken Token => AudioTestDatabase.Token;
 
+    [Theory]
+    [InlineData(null, 3, 6)]
+    [InlineData(null, 5, 6)]
+    [InlineData(AudioLocale.EnUs, 2, 3)]
+    public async Task UnfilteredPagesMatchWordThenOverrideOrderAsync(AudioLocale? locale, int size, int count)
+    {
+        using var file = new AudioTestDatabase();
+        await using var db = file.Open();
+        await db.Database.MigrateAsync(Token);
+        await AudioTestDatabase.SeedAsync(db);
+        await BindAllAsync(db);
+        var repository = new AudioReadRepository(db);
+        var rows = new List<AudioTarget>();
+        for (int page = 1; page <= 3; page++)
+        {
+            var result = await repository.SearchTargetsAsync(new(null, locale, null, page, size), Token);
+            Assert.Equal(count, result.TotalCount);
+            Assert.Equal(2, result.TotalPage);
+            Assert.Equal(Math.Clamp(count - (page - 1) * size, 0, size), result.Items.Count);
+            rows.AddRange(result.Items);
+        }
+        var all = await repository.SearchTargetsAsync(new(null, locale, null, 1, 20), Token);
+        Assert.Equal(all.Items, rows);
+        Assert.Equal(rows.Count, rows.Select(r => (r.WordId, r.MeaningId, r.Selection.Locale)).Distinct().Count());
+        Assert.Equal("meaning", rows[^1].MeaningId);
+        Assert.Equal(AudioLocale.EnUs, rows[^1].Selection.Locale);
+        Assert.Empty(db.ChangeTracker.Entries());
+    }
+
     private static async Task BindAllAsync(VocabularyDbContext db)
     {
         foreach (var locale in Enum.GetValues<AudioLocale>())
