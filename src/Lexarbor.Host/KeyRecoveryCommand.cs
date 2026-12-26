@@ -105,7 +105,13 @@ internal static class KeyRecoveryCommand
         var connection = db.Database.GetDbConnection();
         var plan = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
         {
-            service, connection.DataSource, connection.Database, keyIds, sessionCount, callers, schemas
+            service,
+            connection.DataSource,
+            connection.Database,
+            keyIds,
+            sessionCount,
+            callers,
+            schemas
         })))[..24];
         Console.WriteLine($"Lexarbor. Active keys={callers.Count}, administrator sessions={sessionCount}, " +
             $"key ring entries={keyIds.Count}.");
@@ -128,7 +134,12 @@ internal static class KeyRecoveryCommand
                 throw new InvalidOperationException();
             replacements.Add(new
             {
-                caller.Id, caller.CallerId, caller.Catalog, caller.Learning, caller.MeaningSubmissions, Key = key
+                caller.Id,
+                caller.CallerId,
+                caller.Catalog,
+                caller.Learning,
+                caller.MeaningSubmissions,
+                Key = key
             });
         }
         await new EfCoreManagementAuditWriter<VocabularyDbContext>(db).RecordAsync(

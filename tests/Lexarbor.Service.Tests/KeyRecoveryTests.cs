@@ -42,9 +42,16 @@ public sealed class KeyRecoveryTests
                 learning.Learners.Add(new LearnerIdentity { Id = student });
                 learning.VocabPlans.Add(new VocabPlanEntity
                 {
-                    Id = planId, StudentId = student, ControllerTeacherId = teacher, Controller = 1,
-                    DailyNewWords = 12, Status = 1, Version = 3, StartDate = new DateOnly(2026, 1, 1),
-                    CreatedAt = DateTimeOffset.UtcNow, UpdatedAt = DateTimeOffset.UtcNow
+                    Id = planId,
+                    StudentId = student,
+                    ControllerTeacherId = teacher,
+                    Controller = 1,
+                    DailyNewWords = 12,
+                    Status = 1,
+                    Version = 3,
+                    StartDate = new DateOnly(2026, 1, 1),
+                    CreatedAt = DateTimeOffset.UtcNow,
+                    UpdatedAt = DateTimeOffset.UtcNow
                 });
                 await learning.SaveChangesAsync(ct);
             }
@@ -53,22 +60,33 @@ public sealed class KeyRecoveryTests
             db.BusinessApiKeys.AddRange(
                 new BusinessApiKeyEntity
                 {
-                    Id = "live", CallerId = "learner", Catalog = true, Learning = true,
+                    Id = "live",
+                    CallerId = "learner",
+                    Catalog = true,
+                    Learning = true,
                     SecretHash = BusinessApiKeyAuthentication.HashKey(original)
                 },
                 new BusinessApiKeyEntity
                 {
-                    Id = "retired", CallerId = "previous", Catalog = true, RevokedAtUnixMs = 10,
+                    Id = "retired",
+                    CallerId = "previous",
+                    Catalog = true,
+                    RevokedAtUnixMs = 10,
                     SecretHash = BusinessApiKeyAuthentication.HashKey(revoked)
                 });
             db.AdminSessions.Add(new AdminSessionEntity
             {
-                HandleHash = new string('a', 64), ProtectedPayload = "lost", ExpiresAtUnixMs = 123456789
+                HandleHash = new string('a', 64),
+                ProtectedPayload = "lost",
+                ExpiresAtUnixMs = 123456789
             });
             db.AudioAssets.Add(new AudioAssetEntity
             {
-                Id = Guid.NewGuid().ToString(), Bucket = "private", ObjectKey = "audio/sample.mp3",
-                Sha256 = new string('a', 64), ByteLength = 100
+                Id = Guid.NewGuid().ToString(),
+                Bucket = "private",
+                ObjectKey = "audio/sample.mp3",
+                Sha256 = new string('a', 64),
+                ByteLength = 100
             });
             await db.SaveChangesAsync(ct);
             db.ChangeTracker.Clear();
