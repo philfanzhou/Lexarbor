@@ -1,5 +1,7 @@
 # Deployment and operations
 
+For a restored database without the original root key, follow [offline disaster recovery](DisasterRecovery.md).
+
 [Application configuration key inventory](Configuration.md)
 
 

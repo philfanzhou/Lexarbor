@@ -25,6 +25,12 @@ using ServiceMantle.Persistence.Relational.DataProtection;
 using ServiceMantle.Persistence.Relational.Stores;
 using ServiceMantle.Web.Management;
 
+// Disaster recovery is an offline operation. Never compose a web host or run migrations here.
+if (args.Any(arg => arg.StartsWith("--recover-keys", StringComparison.OrdinalIgnoreCase)))
+{
+    return await KeyRecoveryCommand.RunAsync(args);
+}
+
 // Before anything is built. The container HEALTHCHECK runs this same assembly,
 // and a health probe that first composed configuration, opened the database and
 // started a web host would be reporting on the process it just created rather

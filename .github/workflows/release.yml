@@ -142,6 +142,10 @@ jobs:
           labels: ${{ steps.metadata.outputs.labels }}
           provenance: mode=max
           sbom: true
+          # Registry cache is shared across tags; an Actions cache is scoped to a single ref,
+          # so the next tag's release could not restore the previous tag's cache.
+          cache-from: type=registry,ref=ghcr.io/philfanzhou/lexarbor:buildcache
+          cache-to: type=registry,ref=ghcr.io/philfanzhou/lexarbor:buildcache,mode=max
 
       - name: Attest image provenance
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
