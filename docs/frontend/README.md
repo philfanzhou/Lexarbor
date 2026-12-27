@@ -418,7 +418,7 @@ one horizontally scrolling strip that keeps the current category in view.
 - **全部配置** (`/#/settings/all`) lists every key: searchable by Chinese name, key
   and description, filterable by how a change applies and by whether it is waiting or
   deployment-owned, narrowable to one category, and paged (10/20/50 per page). Below
-  the phone breakpoint the table becomes one card per entry. An entry opens its
+  the phone breakpoint the table becomes one card per entry and the pager shows fewer page numbers to fit the screen. An entry opens its
   category page with that row scrolled into view and highlighted; the query keeps the
   search, filter and category. It also names the keys in the file that Lexarbor does
   not read, without their values.
