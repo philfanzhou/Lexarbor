@@ -10,11 +10,20 @@ Open **系统设置 → 推理模型** or **系统设置 → 语音生成** to e
 
 | Section | Keys within that section | How Lexarbor uses it |
 |---|---|---|
-| `Models:Reasoning` | `Endpoint`, `Model`, `ApiKey`, `TimeoutSeconds` | One OpenAI-compatible base URL and a model with image input and JSON output. Photo import sends the photo to this model directly. Review advice, entry completion, expansion and pronunciation planning share the connection. Photo import and review can use an endpoint that accepts requests without a key. Background enrichment requires a key. |
-| `Models:Speech` | `Endpoint`, `Model`, `ApiKey`, `TimeoutSeconds` | Speech synthesis. The server identifies the speech protocol from the endpoint. The default model name is `speech-2.8-hd`. Choose a supported endpoint/model pair. |
+| `Models:Reasoning` | `Provider`, `Endpoint`, `Model`, `ApiKey`, `TimeoutSeconds` | One OpenAI-compatible base URL and a model with image input and JSON output. Photo import sends the photo to this model directly. Review advice, entry completion, expansion and pronunciation planning share the connection. Photo import and review can use an endpoint that accepts requests without a key. Background enrichment requires a key. |
+| `Models:Speech` | `Provider`, `Endpoint`, `Model`, `ApiKey`, `AdditionalApiKeys`, `TimeoutSeconds` | Speech synthesis. Automatic selection recognizes official endpoints. The default model name is `speech-2.8-hd`. Choose a supported endpoint/model pair. |
 | `Models:Speech:Uk` and `Models:Speech:Us` | `Voice`, `Speed`, `Style`, `Emotion`, `Pitch`, `Volume` | Set voice and speed for each accent you want to generate. `Style` is optional for supported OpenAI models. MiniMax supports optional emotion, pitch and volume. Both accents share the speech connection. |
 
 `Endpoint` is the service base including its API version, such as `https://api.minimax.io/v1` for MiniMax speech. Both model timeouts default to 120 seconds and accept 1–300. The default applies when the setting is omitted. An explicit value in a file, environment variable or command-line argument still applies after an upgrade. Automatic pronunciation also needs the reasoning model for pronunciation planning and usable audio storage to publish the result. An administrator can preview a speech draft before those dependencies are ready. See the [speech support matrix](../api/Audio.md#speech-adapters) and [settings API](../api/SystemSettings.md).
+
+### MiniMax through New API
+
+Set `Provider` independently on each connection. The default `Auto` preserves direct connections. Select `MiniMaxViaNewAPI` only for a trusted New API deployment with the MiniMax channels enabled. Use a versioned HTTPS base such as `https://relay.example.org/v1`. Plain HTTP is accepted only for literal private or loopback IPv4 addresses, for example `http://172.18.0.1:3001/v1` on an isolated Docker bridge. HTTP exposes the key and content to anyone on the network path. Restrict access to the service network. URLs must omit credentials, queries and fragments.
+
+1. Back up the settings file and record any deployment overrides. Keep the current task models, timeouts, voices, speeds and style parameters. Verify that the relay permits every selected model, including overrides.
+2. Change the provider, endpoint and primary key together for each connection. Use a relay credential supplied by your secret store. Live edits and speech previews reject reuse of the saved key when switching into or out of relay mode or changing the relay address. When changing files or deployment secrets, replace the key yourself. Clear `Models:Speech:AdditionalApiKeys` before switching. Relay mode ignores any remaining additional keys.
+3. Preview both accents with a word and sentence. Check the actual pronunciation, then verify a missing reading, a Flash task if configured, review and photo import. Check pending tasks and relay usage before wider rollout. Existing audio bindings remain intact. Missing work can resume automatically and incur charges.
+4. To roll back, restore `Auto`, the original endpoints and their matching credentials together, including any direct subscriptions. Restart after changing deployment settings.
 
 ### Upgrading
 
@@ -22,7 +31,7 @@ Back up the persistent settings file before upgrading. The server reads the prev
 
 A successful settings-file write moves file-managed connections to `Models`, removes superseded connection fields and drops obsolete switches. Credentials supplied by the deployment stay in the deployment. Rename overrides **as a group** when upgrading, including values stored in the file for the same connection, then restart. A group with deployment overrides keeps its old file fields during the transition. Older binaries require the pre-upgrade file for rollback.
 
-Removed operator settings include `VocabularyPhotoImport` (`Enabled`, `BaseUrl`, `ApiKey`, `RecognitionBudgetSeconds`, `MaxResponseBytes`), `Enrichment:FieldsEnabled`, `Enrichment:AudioEnabled` and `Enrichment:Tts:Provider`. The former textbook recording limits `Audio:MaxTextbookUploadBytes` and `Audio:MaxTextbookDurationSeconds` and the former per-signal `AllowInsecureLoopbackForTesting` OTLP keys are also pruned, along with the retired administrator password-login `Oidc` and `Gateway` sections and `CookieName` and `CookieSecure` settings. Remove obsolete deployment overrides from the deployment definition. Existing administrator HTTP clients keep the previous resource and field names. Private configuration-version metadata is managed by the server.
+Removed operator settings include `VocabularyPhotoImport` (`Enabled`, `BaseUrl`, `ApiKey`, `RecognitionBudgetSeconds`, `MaxResponseBytes`), `Enrichment:FieldsEnabled`, `Enrichment:AudioEnabled` and the old direct-provider names in `Enrichment:Tts:Provider`. The former textbook recording limits `Audio:MaxTextbookUploadBytes` and `Audio:MaxTextbookDurationSeconds` and the former per-signal `AllowInsecureLoopbackForTesting` OTLP keys are also pruned, along with the retired administrator password-login `Oidc` and `Gateway` sections and `CookieName` and `CookieSecure` settings. Remove obsolete deployment overrides from the deployment definition. Existing administrator HTTP clients keep the previous resource and field names. Private configuration-version metadata is managed by the server.
 
 ## Application defaults
 
@@ -32,6 +41,7 @@ Combine the section heading and the key with `:`. Values below are defaults befo
 
 | Key within the section | Default | Purpose |
 |---|---|---|
+| `Provider` | `Auto` | Select `MiniMaxViaNewAPI` for MiniMax Flash enrichment budgets through New API. |
 | `Endpoint` | `empty` | Base URL of the image-capable, OpenAI-compatible reasoning service. |
 | `Model` | `empty` | Model ID for photo import, review, vocabulary completion and pronunciation planning. |
 | `ApiKey` | `empty` | Bearer credential. Optional for photo import and review on an unauthenticated endpoint. Background enrichment requires it. |
@@ -41,7 +51,9 @@ Combine the section heading and the key with `:`. Values below are defaults befo
 
 | Key within the section | Default | Purpose |
 |---|---|---|
-| `Endpoint` | `empty` | Speech service base URL. The host selects the protocol from the supported endpoint. |
+| `Provider` | `Auto` | Detect the official adapter or explicitly select `MiniMaxViaNewAPI`. |
+| `Endpoint` | `empty` | Speech service base URL including /v1. |
+| `AdditionalApiKeys` | `empty` | Comma-separated credentials for direct subscriptions only. |
 | `Model` | `speech-2.8-hd` | Speech synthesis model ID. |
 | `ApiKey` | `empty` | Server-side speech service credential. |
 | `TimeoutSeconds` | `120` | Time limit in seconds for one speech request, including a preview. |

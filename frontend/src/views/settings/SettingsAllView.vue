@@ -198,7 +198,7 @@ function clear() {
             </select>
           </label>
           <span class="lx-setting__meta">共 {{ rows.length }} 项 · 第 {{ pageNumber }} / {{ pages }} 页</span>
-          <el-pagination v-model:current-page="pageNumber" :page-size="pageSize" :total="rows.length" layout="prev, pager, next" />
+          <el-pagination v-model:current-page="pageNumber" :page-size="pageSize" :total="rows.length" :pager-count="cards ? 5 : 7" layout="prev, pager, next" />
         </div>
       </section>
 

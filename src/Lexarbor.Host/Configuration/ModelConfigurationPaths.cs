@@ -28,7 +28,10 @@ internal sealed record ModelConfigurationPaths(string Reasoning, string Speech)
                 foreach (var provider in root.Providers.Reverse().Where(p =>
                     p is EnvironmentVariablesConfigurationProvider or CommandLineConfigurationProvider))
                 {
-                    var overridden = sections.FirstOrDefault(section => fields.Any(f => provider.TryGet(section + f.Suffix, out _)));
+                    // A retired direct-provider override alone must not displace a complete connection.
+                    var overridden = sections.FirstOrDefault(section => fields.Any(f =>
+                        provider.TryGet(section + f.Suffix, out var value)
+                        && !(f.Suffix == ":Provider" && value is "MiniMaxNative" or "OpenAICompatible")));
                     if (overridden is not null) return overridden;
                 }
             }

@@ -496,11 +496,12 @@ alone does not generate audio, start a worker, write fields, upload objects or b
 audio. Administrator draft previews are a separate, explicit operation; see
 [speech styles and previews](SystemSettings.md#speech-styles-and-draft-previews).
 
-The explicit support matrix, checked against official documentation on 2026-11-02:
+Supported speech adapters and model combinations follow.
 
 | Provider and endpoint | Models | Pronunciation mapping and limits |
 |---|---|---|
 | `MiniMaxNative`, `https://api.minimax.io/v1` or `https://api.minimax.cn/v1` | `speech-2.8-hd` (default), `speech-2.8-turbo` | `POST <endpoint>/t2a_v2`, non-streaming hex MP3. Requires `Ipa` control; one `pronunciation_dict.tone` rule maps the complete `spokenText` to `(SpeechPhonetic)`. The hint contains exactly the same IPA, so no free-form direction is discarded. |
+| `MiniMaxViaNewAPI`, [explicit relay configuration](../development/Configuration.md#minimax-through-new-api) | `speech-2.8-hd`, `speech-2.8-turbo` | `POST <endpoint>/audio/speech` with `input`, `voice`, `speed` and `response_format=mp3`. The MiniMax channel merges `metadata` containing `pronunciation_dict`, `voice_setting`, `audio_setting`, `language_boost=English` and `output_format=hex`. The relay returns binary MP3, subject to the same size and audio checks as OpenAI. The complete-target IPA and speed rules match native MiniMax. |
 | `OpenAICompatible`, exactly `https://api.openai.com/v1` | `gpt-4o-mini-tts`, `gpt-4o-mini-tts-2025-12-15` | `POST /v1/audio/speech`, binary MP3. `input` contains only prepared speech; `instructions` separately carries UK/US accent, required IPA, speech IPA and pronunciation hints. |
 | Same official OpenAI endpoint | `tts-1`, `tts-1-hd` | Plain text only. Any required IPA or pronunciation hint is unsupported and stops before HTTP. Current preparation normally supplies a hint, so these models generally cannot consume its plans. |
 | Other models, providers or endpoints | None implied | Safe rejection, even when a third-party model has an identical name. Compatibility of the route does not establish pronunciation capability. |
@@ -541,7 +542,7 @@ HTTP 429 rate limits and recognized HTTP-200 business throttling return `Throttl
 `Retry-After` delta/date preserved, without sleeping or retrying. MiniMax checks
 `base_resp.status_code` before accepting audio: 1002/1039/concurrency or growth limits
 are throttling; authentication, balance, parameters and unsupported models stop hot
-retrying. Timeout/connection/HTTP 408/5xx and recognized temporary native failures
+retrying. For New API, Lexarbor handles HTTP status and OpenAI-style error envelopes. A native JSON payload is never treated as relay audio. Timeout/connection/HTTP 408/5xx and recognized temporary native failures
 return `ServiceFailure`; malformed responses/audio return `InvalidAudio`. Unknown
 business errors fail safely with fixed reasons. `RequestMade` distinguishes local
 waiting/rejection from attempted dispatch. Throttling must not consume the caller's

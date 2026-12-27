@@ -25,20 +25,28 @@ onMounted(() => { void page.load() })
 
 const value = (key: string) => page.field(key)?.value
 
-// A speech style belongs to one protocol, which the server reads from the endpoint's host:
-// MiniMax takes emotion, pitch and volume, and the OpenAI models that understand instructions
-// take a style description.
-const speechEndpoint = computed(() => String(page.draft['Models:Speech:Endpoint'] ?? ''))
-const speechHost = computed(() => {
-  try { return new URL(speechEndpoint.value).host } catch { return '' }
+// The selected transport determines the controls even before the draft has a valid endpoint.
+const speechEndpoint = computed(() => String(page.draft['Models:Speech:Endpoint'] ?? '').trim())
+const relaySpeech = computed(() => page.draft['Models:Speech:Provider'] === 'MiniMaxViaNewAPI')
+const speechUrl = computed(() => {
+  try {
+    const url = new URL(speechEndpoint.value)
+    return !url.username && !url.password && !url.search && !url.hash && url.pathname.replace(/\/+$/, '') === '/v1' ? url : null
+  } catch { return null }
 })
-// An empty address speaks the way MiniMax does, which is how the server reads it.
-const nativeSpeech = computed(() => !speechEndpoint.value.trim() || ['api.minimax.io', 'api.minimax.cn'].includes(speechHost.value))
-const instructive = computed(() => speechHost.value === 'api.openai.com')
+const officialHost = computed(() => speechUrl.value?.protocol === 'https:' ? speechUrl.value.host : '')
+const miniMaxSpeech = computed(() => relaySpeech.value || !speechEndpoint.value || ['api.minimax.io', 'api.minimax.cn'].includes(officialHost.value))
+const supportedEndpoint = computed(() => {
+  if (!speechEndpoint.value) return true
+  if (!relaySpeech.value) return miniMaxSpeech.value || officialHost.value === 'api.openai.com'
+  const url = speechUrl.value
+  return url && url.port !== '0' && (url.protocol === 'https:' || (url.protocol === 'http:'
+    && /^(?:10|127|172\.(?:1[6-9]|2\d|3[01])|192\.168)\./.test(url.hostname) && /^\d+(?:\.\d+){3}$/.test(url.hostname)))
+})
 function shown(field: SettingField): boolean {
   if (props.groupId !== 'speech') return true
-  if (field.key.endsWith(':Style')) return !nativeSpeech.value
-  if (/(?:Emotion|Pitch|Volume)$/.test(field.key)) return nativeSpeech.value
+  if (field.key.endsWith(':Style')) return !miniMaxSpeech.value
+  if (/(?:Emotion|Pitch|Volume)$/.test(field.key)) return miniMaxSpeech.value
   return true
 }
 
@@ -187,9 +195,10 @@ watch(() => page.status.value, async status => {
           推理模型、语音模型、对应口音和音频存储都就绪后，系统自动生成缺失读音。
           持久配置版本：{{ page.catalog.value.facts.find(item => item.id === 'enrichmentConfigurationReady')?.value === 'ready' ? '已就绪' : '等待建立' }}。
         </p>
-        <div v-if="!nativeSpeech && !instructive" class="lx-callout lx-callout--info" role="note">
+        <div v-if="!supportedEndpoint" class="lx-callout lx-callout--info" role="note">
           <el-icon aria-hidden="true"><WarningFilled /></el-icon>
-          <span class="lx-callout__body">当前语音服务地址不是受支持的官方地址（api.minimax.io、api.minimax.cn 或 api.openai.com），生成读音时会安全停止。</span>
+          <span v-if="relaySpeech" class="lx-callout__body">New API 地址须以 /v1 结尾。请使用 HTTPS，或在可信内网使用私有 IPv4 地址的 HTTP 服务。</span>
+          <span v-else class="lx-callout__body">当前语音服务地址不是受支持的官方地址（api.minimax.io、api.minimax.cn 或 api.openai.com），生成读音时会安全停止。</span>
         </div>
         <section class="lx-card" aria-label="草稿试听">
           <div class="lx-card__head">
@@ -211,6 +220,7 @@ watch(() => page.status.value, async status => {
           <summary>语音能力限制</summary>
           <ul class="lx-details__list">
             <li>MiniMaxNative：仅支持 https://api.minimax.io/v1 或 https://api.minimax.cn/v1，模型 speech-2.8-hd / speech-2.8-turbo。要求覆盖完整朗读目标的 IPA，不接受自由指令；语速 0.5–2。</li>
+            <li>MiniMaxViaNewAPI：通过 New API 的 /audio/speech 生成 MP3，支持与 MiniMax 直连相同的模型、IPA 和语音参数。切换时请替换主密钥并清空额外密钥。</li>
             <li>OpenAICompatible：仅支持 https://api.openai.com/v1。gpt-4o-mini-tts / gpt-4o-mini-tts-2025-12-15 可用独立 instructions 表达口音及 IPA，语速 0.25–4；tts-1 / tts-1-hd 仅纯文本，准备结果含 IPA 或提示时会安全停止。</li>
             <li>兼容协议不代表任意模型支持指定读音。其他组合或无法表达的读音要求会安全停止，不会发出忽略约束的请求。音色需自行确认供应商支持与实际口音；本页不推荐也不预填音色、语速。</li>
             <li>配置允许保存 0.1–4 的语速，实际生成仍受上述更窄的范围限制。能力说明不能代替真实试听。<a href="https://github.com/philfanzhou/Lexarbor/blob/main/docs/api/Audio.md#speech-adapters" target="_blank" rel="noopener noreferrer">查看英文语音能力矩阵</a></li>

@@ -181,9 +181,9 @@ public sealed class OpenAiPreparationClient(
             {
                 provider = snapshot.Enrichment.Provider,
                 model = snapshot.Enrichment.Tts.Model,
-                fixedPhonetic = snapshot.Enrichment.Provider == "MiniMaxNative" && Clean(input.Phonetic) is { } fixedNotation
+                fixedPhonetic = SpeechProviderCapabilities.UsesIpa(snapshot.Enrichment.Provider) && Clean(input.Phonetic) is { } fixedNotation
                     ? PronunciationPhonetics.SingleReading(fixedNotation) : null,
-                requiredControl = snapshot.Enrichment.Provider == "MiniMaxNative" ? "ipa" : "instructions"
+                requiredControl = SpeechProviderCapabilities.UsesIpa(snapshot.Enrichment.Provider) ? "ipa" : "instructions"
             } : null,
             entryKind = explicitKind,
             meanings = request.Meanings.Select(m => new { meaningId = m.Meaning.MeaningId, m.Meaning.Meaning, m.Meaning.PartOfSpeech, m.PositionKinds }),
@@ -271,7 +271,7 @@ public sealed class OpenAiPreparationClient(
         var prospective = phoneticWritable && plan.EntryKind != "phrase" && Clean(plan.Phonetic) is { } proposed
             ? prepared with { RequiredPhonetic = proposed } : prepared;
         if (snapshot.Enrichment.AudioEnabled && snapshot.HasTtsConfiguration(input.Locale == AudioLocale.EnGb ? "uk" : "us")
-            && snapshot.Enrichment.Provider == "MiniMaxNative" && prospective.RequiredPhonetic != null
+            && SpeechProviderCapabilities.UsesIpa(snapshot.Enrichment.Provider) && prospective.RequiredPhonetic != null
             && !PronunciationText.SameSurface(input.Word, plan.SpokenText))
             return Result(PronunciationPreparationOutcome.InvalidPlan, "pronunciation_text_mismatch", true);
         if (SpeechProviderCapabilities.PreparationError(prospective, snapshot) is { } error)

@@ -418,7 +418,7 @@ one horizontally scrolling strip that keeps the current category in view.
 - **全部配置** (`/#/settings/all`) lists every key: searchable by Chinese name, key
   and description, filterable by how a change applies and by whether it is waiting or
   deployment-owned, narrowable to one category, and paged (10/20/50 per page). Below
-  the phone breakpoint the table becomes one card per entry. An entry opens its
+  the phone breakpoint the table becomes one card per entry and the pager shows fewer page numbers to fit the screen. An entry opens its
   category page with that row scrolled into view and highlighted; the query keeps the
   search, filter and category. It also names the keys in the file that Lexarbor does
   not read, without their values.
@@ -554,9 +554,9 @@ Every field displays its actual value, source and deployment override reason. A
 failed or invalid read is unknown. Missing one locale can be saved without blocking the
 other; voice and speed are never filled on the user's behalf. Durable
 `configurationReady` does not prove supplier availability or generation completion.
-The Speech generation page reads the speech protocol from the service address, as the
-server does, shows only the controls that protocol uses, names an address that is
-neither official base, and has an expandable explanation of supported protocols,
+Reasoning and speech each offer automatic selection or [MiniMax through New API](../development/Configuration.md#minimax-through-new-api).
+The Speech generation page uses the draft adapter and address to show the matching
+controls, warns about unsupported addresses and explains supported protocols,
 models, and speeds. See the [speech matrix](../api/Audio.md#speech-adapters).
 Only explicitly supported endpoint/model combinations can express the required IPA
 or instructions. Unsupported combinations stop safely. Storage accepts speed

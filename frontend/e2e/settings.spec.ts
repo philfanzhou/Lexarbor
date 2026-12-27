@@ -136,7 +136,8 @@ test('every configuration key is listed, searchable, filterable and paged', asyn
   // A model connection is listed under the key of this release, in the reasoning model's category.
   await page.getByRole('button', { name: `全部：${catalog.fields.length} 项` }).click()
   await page.getByLabel('搜索配置项', { exact: true }).fill('Models:Reasoning')
-  await expect(tableRows(page)).toHaveCount(4)
+  await expect(tableRows(page)).toHaveCount(5)
+  await expect(table(page)).toContainText('Models:Reasoning:Provider')
   await expect(table(page)).toContainText('Models:Reasoning:Endpoint')
   await expect(table(page)).toContainText('推理模型')
 
@@ -203,6 +204,11 @@ test('the list becomes cards on a phone, and nothing scrolls sideways', async ({
   const first = page.getByRole('link', { name: '打开 身份提供方地址', exact: true })
   await expect(first).toBeVisible()
   await expect(first).toContainText('IdentityService:Authority')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  await page.getByLabel('每页条数').selectOption('10')
+  await expect(page.locator('.lx-row')).toHaveCount(10)
+  await page.getByRole('button', { name: '下一页' }).click()
+  await expect(first).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
   await page.getByLabel('每页条数').selectOption('50')
   await expect(page.locator('.lx-row')).toHaveCount(50)

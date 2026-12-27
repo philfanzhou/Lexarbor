@@ -98,6 +98,67 @@ public sealed partial class PronunciationSpeechTests
         Assert.Equal("capability_unsupported", result.ErrorCode); Assert.False(result.RequestMade); Assert.Empty(f.Handler.Bodies);
     }
 
+    [Theory]
+    [InlineData("https://relay.example.test/v1/", "speech-2.8-hd", AudioLocale.EnGb)]
+    [InlineData("http://172.18.0.1:3001/v1", "speech-2.8-turbo", AudioLocale.EnUs)]
+    public async Task NewApiPreservesMiniMaxControlsAndUsesOnlyTheRelayKey(string endpoint, string model, AudioLocale locale)
+    {
+        using var f = new Fixture(true);
+        var before = f.Runtime.Current;
+        var side = locale == AudioLocale.EnGb ? "Uk" : "Us";
+        await f.Publish(new()
+        {
+            ["Enrichment:Tts:Provider"] = "MiniMaxViaNewAPI",
+            ["Enrichment:Tts:Endpoint"] = endpoint,
+            ["Enrichment:Tts:Model"] = model,
+            ["Enrichment:Tts:ApiKey"] = "synthetic-relay-key",
+            ["Enrichment:Tts:AdditionalApiKeys"] = "synthetic-old-key",
+            [$"Enrichment:Tts:{side}:Emotion"] = "calm",
+            [$"Enrichment:Tts:{side}:Pitch"] = "2",
+            [$"Enrichment:Tts:{side}:Volume"] = "0.8"
+        });
+        var current = f.Runtime.Current;
+        Assert.Equal(before.TextVersion, current.TextVersion);
+        Assert.NotEqual(before.TtsServiceVersion, current.TtsServiceVersion);
+        var plan = f.Plan(locale: locale, phonetic: "/lɛd/");
+        Assert.Null(SpeechProviderCapabilities.PreparationError(plan.Plan!, current));
+        f.Handler.Respond = (request, _) =>
+        {
+            Assert.Equal(endpoint.TrimEnd('/') + "/audio/speech", request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(Audio());
+        };
+        var result = await f.Client.GenerateAsync(plan, Ct, (dispatch, _) =>
+        {
+            Assert.Single(dispatch.ServiceIds);
+            return Task.FromResult(true);
+        });
+        Assert.Equal(Mp3, result.Audio);
+        Assert.Equal("synthetic-relay-key", Assert.Single(f.Handler.Keys));
+        var body = JsonNode.Parse(Assert.Single(f.Handler.Bodies))!;
+        Assert.Equal(model, body["model"]!.GetValue<string>());
+        Assert.Equal("lead", body["input"]!.GetValue<string>());
+        Assert.Equal("mp3", body["response_format"]!.GetValue<string>());
+        Assert.Equal(side == "Uk" ? "british-voice" : "american-voice", body["voice"]!.GetValue<string>());
+        Assert.Equal(side == "Uk" ? 0.9m : 1.1m, body["speed"]!.GetValue<decimal>());
+        var metadata = body["metadata"]!;
+        Assert.Equal("hex", metadata["output_format"]!.GetValue<string>());
+        Assert.Equal("lead/(lɛd)", metadata["pronunciation_dict"]!["tone"]![0]!.GetValue<string>());
+        Assert.Equal("calm", metadata["voice_setting"]!["emotion"]!.GetValue<string>());
+        Assert.Equal(2, metadata["voice_setting"]!["pitch"]!.GetValue<int>());
+        Assert.Equal(0.8m, metadata["voice_setting"]!["vol"]!.GetValue<decimal>());
+        Assert.Equal(32000, metadata["audio_setting"]!["sample_rate"]!.GetValue<int>());
+        Assert.Null(body["instructions"]);
+        Assert.Null(body["text"]);
+        Assert.Equal(Mp3, (await f.Client.PreviewAsync(current.Enrichment, locale, "sentence", Ct)).Audio);
+        Assert.Contains("pronunciation_dict", f.Handler.Bodies[1]);
+        Assert.False((await f.Client.GenerateAsync(f.Plan(phonetic: null), Ct)).RequestMade);
+        f.Handler.Respond = (_, _) => Task.FromResult(Native());
+        Assert.Equal(PronunciationSpeechOutcome.InvalidAudio, (await f.Client.GenerateAsync(plan, Ct)).Outcome);
+        f.Handler.Respond = (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.TooManyRequests));
+        Assert.Equal(PronunciationSpeechOutcome.Throttled, (await f.Client.GenerateAsync(plan, Ct)).Outcome);
+        Assert.Equal(4, f.Handler.Bodies.Count);
+    }
+
     [Fact]
     public async Task DocumentedChinaEndpointAndTurboModel_UseSameNativeMapping()
     {
@@ -432,10 +493,19 @@ public sealed partial class PronunciationSpeechTests
         Assert.Contains("Nobel", f.Handler.Bodies[1]);
     }
 
-    [Fact]
-    public async Task AudioOnlyPhrase_PlannerIpaModeFeedsNativeDictionary_WithoutFieldCandidates()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AudioOnlyPhrase_PlannerIpaModeFeedsMiniMaxDictionary_WithoutFieldCandidates(bool relay)
     {
         using var f = new Fixture(true);
+        if (relay)
+            await f.Publish(new()
+            {
+                ["Enrichment:Tts:Provider"] = "MiniMaxViaNewAPI",
+                ["Enrichment:Tts:Endpoint"] = "https://relay.example.test/v1",
+                ["Enrichment:Tts:ApiKey"] = "synthetic-relay-key"
+            });
         const string spoken = "give somebody something", ipa = "ɡɪv ˈsʌmbədi ˈsʌmθɪŋ";
         f.Handler.Respond = (request, _) => Task.FromResult(request.RequestUri!.AbsolutePath.EndsWith("/chat/completions", StringComparison.Ordinal)
             ? new HttpResponseMessage(HttpStatusCode.OK)
@@ -449,7 +519,7 @@ public sealed partial class PronunciationSpeechTests
                     pronunciationControl = "ipa", speechPhonetic = ipa
                 }) } } }
                 })
-            } : Native());
+            } : relay ? Audio() : Native());
         var word = new AudioWordInput("word", "give sb. sth.", null, null);
         var input = AudioSelectionService.GetInput(word, null, AudioLocale.EnGb);
         var request = new PronunciationPreparationRequest(word, null, AudioLocale.EnGb,
@@ -461,8 +531,11 @@ public sealed partial class PronunciationSpeechTests
         var speech = await f.Client.GenerateAsync(prepared, Ct);
         Assert.Equal(PronunciationSpeechOutcome.Ready, speech.Outcome);
         var body = JsonNode.Parse(f.Handler.Bodies[1])!;
-        Assert.Equal(spoken, body["text"]!.GetValue<string>());
-        Assert.Equal(spoken + "/(" + ipa + ")", body["pronunciation_dict"]!["tone"]![0]!.GetValue<string>());
+        var prompt = JsonNode.Parse(f.Handler.Bodies[0])!["messages"]![1]!["content"]!.GetValue<string>();
+        Assert.Equal("ipa", JsonNode.Parse(prompt)!["speech"]!["requiredControl"]!.GetValue<string>());
+        Assert.Equal(spoken, body[relay ? "input" : "text"]!.GetValue<string>());
+        var controls = relay ? body["metadata"]! : body;
+        Assert.Equal(spoken + "/(" + ipa + ")", controls["pronunciation_dict"]!["tone"]![0]!.GetValue<string>());
     }
 
     [Theory]
@@ -582,7 +655,7 @@ public sealed partial class PronunciationSpeechTests
         public PronunciationPreparationResult Plan(string word = "lead", string spoken = "lead", string? phonetic = "liːd", AudioLocale locale = AudioLocale.EnGb, bool meaning = false)
         {
             var input = new AudioGenerationInput(word, locale, phonetic, meaning, meaning ? "n." : null, meaning ? "a metal" : null);
-            var native = Runtime.Current.Enrichment.Provider == "MiniMaxNative" && phonetic != null;
+            var native = SpeechProviderCapabilities.UsesIpa(Runtime.Current.Enrichment.Provider) && phonetic != null;
             return new(PronunciationPreparationOutcome.Ready, new(new(spoken, native ? phonetic : "Use the required reading and accent.", null, []), input,
                 new("input-version", AudioSelectionService.ComputeRevision(input), null), Runtime.Current.TextVersion ?? "unready", "word", "Explicit classification.", phonetic,
                 native ? phonetic : null, native ? PronunciationControl.Ipa : PronunciationControl.Instructions));
@@ -616,7 +689,8 @@ public sealed partial class PronunciationSpeechTests
         public Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> Respond { get; set; } = (_, _) => Task.FromResult(Audio());
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken token)
         {
-            Assert.Contains(request.RequestUri!.ToString(), new[] { "https://api.minimax.io/v1/t2a_v2", "https://api.minimax.cn/v1/t2a_v2", "https://api.openai.com/v1/audio/speech", "https://planner.example.test/v1/chat/completions" });
+            Assert.Contains(request.RequestUri!.ToString(), new[] { "https://api.minimax.io/v1/t2a_v2", "https://api.minimax.cn/v1/t2a_v2", "https://api.openai.com/v1/audio/speech", "https://planner.example.test/v1/chat/completions",
+                "https://relay.example.test/v1/audio/speech", "http://172.18.0.1:3001/v1/audio/speech" });
             Suppressed = Sdk.SuppressInstrumentation; Keys.Add(request.Headers.Authorization!.Parameter!);
             Bodies.Add(await request.Content!.ReadAsStringAsync(token)); return await Respond(request, token);
         }

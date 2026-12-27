@@ -199,6 +199,7 @@ public sealed partial class EnrichmentSettingsTests
         var historical = EnrichmentConfigurationFields.Read(config);
         historical["Enrichment:Tts:Provider"] = "MiniMaxNative";
         historical.Remove("Enrichment:Tts:AdditionalApiKeys");
+        historical.Remove("Enrichment:Text:Provider");
         var legacyFields = historical.Where(p =>
             !p.Key.EndsWith(":Style", StringComparison.Ordinal) && !p.Key.EndsWith(":Emotion", StringComparison.Ordinal)
             && !p.Key.EndsWith(":Pitch", StringComparison.Ordinal) && !p.Key.EndsWith(":Volume", StringComparison.Ordinal)).ToArray();
