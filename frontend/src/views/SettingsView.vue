@@ -44,7 +44,7 @@ watch(() => current.fullPath, () => { void nextTick(center) })
 </script>
 
 <template>
-  <PageHeader title="系统设置" description="查看和管理 Lexarbor 的全部配置。带「立即生效」的保存后马上起作用；带「重启生效」的写入配置文件，下次启动时应用。">
+  <PageHeader title="系统设置" description="查看和管理 Lexarbor 的全部配置。带「立即生效」的保存后马上起作用；带「重启生效」的写入数据库，下次启动时应用。">
     <template #actions>
       <div class="lx-legend" aria-label="生效方式说明">
         <SettingBadge tone="success">立即生效</SettingBadge>

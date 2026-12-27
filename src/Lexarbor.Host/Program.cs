@@ -50,25 +50,56 @@ StartupFailureExit.Register();
 
 var builder = WebApplication.CreateBuilder(args);
 
-PersistentConfigurationFile? persistentConfiguration = null;
-var configurationStore = new PersistentConfigurationFileStore(builder.Environment.ContentRootPath);
-var runningInContainer = PersistentConfigurationBootstrapper.IsRunningInContainer();
-if (runningInContainer)
+var contentRoot = builder.Environment.ContentRootPath;
+var legacyStore = new PersistentConfigurationFileStore(contentRoot);
+var deployment = new ConfigurationBuilder().AddEnvironmentVariables().AddCommandLine(args).Build();
+var bootstrap = new ConfigurationManager();
+var bootstrapKeys = new[] { ConfigurationCatalog.ConnectionString, DataProtectionRootKey.InjectedKeySetting,
+    DataProtectionRootKey.KeyFileSetting };
+bootstrap.AddInMemoryCollection(bootstrapKeys.ToDictionary(key => key, key => builder.Configuration[key]));
+// Only the database locator and root source are bootstrap inputs. Deployments
+// providing them externally need no local settings file after adoption.
+if (string.IsNullOrWhiteSpace(builder.Configuration.GetConnectionString("Default"))
+    || !File.Exists(Path.Combine(legacyStore.DirectoryPath, DataProtectionRootKey.DefaultKeyFileName))
+        && File.Exists(legacyStore.FilePath) && string.IsNullOrWhiteSpace(deployment[DataProtectionRootKey.InjectedKeySetting])
+        && string.IsNullOrWhiteSpace(deployment[DataProtectionRootKey.KeyFileSetting]))
 {
-    persistentConfiguration = PersistentConfigurationBootstrapper.EnsureFile(builder.Environment.ContentRootPath);
+    var previous = legacyStore.Read();
+    if (previous.Bytes != null) bootstrap.AddJsonStream(new MemoryStream(previous.Bytes));
 }
-// Validate safely before the JSON provider can report raw malformed configuration.
-configurationStore.Read();
-builder.Configuration.AddJsonFile(configurationStore.FilePath, optional: !runningInContainer, reloadOnChange: false);
-// Keep deployment precedence in every environment: defaults < data file < environment < arguments.
+bootstrap.AddInMemoryCollection(bootstrapKeys.Append(PostgresSettingsStore.Role)
+    .Where(key => deployment[key] is not null).ToDictionary(key => key, key => deployment[key]));
+var connectionString = PostgreSqlConnectionConfiguration.Build(bootstrap.GetConnectionString("Default"));
+var configurationStore = new PostgresSettingsStore(contentRoot, connectionString, bootstrap, deployment);
+await configurationStore.LoadAsync(() =>
+{
+    var legacy = legacyStore.Read();
+    if (legacy.Document is not null || !PersistentConfigurationBootstrapper.IsRunningInContainer())
+        return legacy;
+    return new ConfigurationFileSnapshot(legacyStore.ReadTemplate(), null);
+});
+var persisted = configurationStore.Read();
+builder.Configuration.AddJsonStream(new MemoryStream(persisted.Bytes!));
+configurationStore.Provider = ((IConfigurationRoot)builder.Configuration).Providers.Last();
+builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+{
+    [ConfigurationCatalog.ConnectionString] = bootstrap.GetConnectionString("Default"),
+    [DataProtectionRootKey.InjectedKeySetting] = bootstrap[DataProtectionRootKey.InjectedKeySetting],
+    [DataProtectionRootKey.KeyFileSetting] = bootstrap[DataProtectionRootKey.KeyFileSetting]
+});
 builder.Configuration.AddEnvironmentVariables();
-if (args.Length > 0)
+if (args.Length > 0) builder.Configuration.AddCommandLine(args);
+// The role is adopted once, including an old deployment override. Later
+// restarts must never undo an administrator's change or a restored grant.
+if (configurationStore.Provider.TryGet(PostgresSettingsStore.Role, out var adoptedRole))
 {
-    builder.Configuration.AddCommandLine(args);
+    builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+    { [PostgresSettingsStore.Role] = adoptedRole });
 }
-builder.Services.AddSingleton(configurationStore);
+builder.Services.AddSingleton<PersistentConfigurationFileStore>(configurationStore);
 builder.Services.AddSingleton(provider => new PersistentConfigurationCoordinator(
-    (IConfigurationRoot)provider.GetRequiredService<IConfiguration>(), configurationStore));
+    (IConfigurationRoot)provider.GetRequiredService<IConfiguration>(),
+    provider.GetRequiredService<PersistentConfigurationFileStore>()));
 // The complete configuration catalog behind the settings surface; it composes the live
 // modules' own answers with the startup-bound keys and their next-start values.
 builder.Services.AddConfigurationCatalog();
@@ -87,8 +118,6 @@ builder.WebHost.ConfigureKestrel(options =>
 });
 
 // Add services to the container.
-var connectionString = PostgreSqlConnectionConfiguration.Build(
-    builder.Configuration.GetConnectionString("Default"));
 // One registration path serves both the application and the ServiceMantle
 // Data Protection key repository: the factory creates the repository's own
 // contexts, and the scoped wrapper gives each request exactly one context.
@@ -501,14 +530,6 @@ app.Logger.LogInformation(
     ApplicationVersion.Channel,
     ApplicationVersion.Revision ?? "unknown");
 app.Logger.LogInformation("Listening: http://+:{Port}", httpPort);
-if (persistentConfiguration != null)
-{
-    app.Logger.LogInformation(
-        persistentConfiguration.Created
-            ? "Created persistent configuration from image defaults at {ConfigurationPath}"
-            : "Loaded persistent configuration from {ConfigurationPath}",
-        persistentConfiguration.Path);
-}
 app.Logger.LogInformation("Database: PostgreSQL");
 
 var rateLimitOptions = app.Services.GetRequiredService<IOptions<RateLimitOptions>>().Value;
@@ -679,6 +700,12 @@ if (healthState.MigrationStatus == ServiceMantle.Health.ServiceMigrationReadines
         await app.DisposeAsync();
         return 1;
     }
+}
+
+if (healthState.MigrationStatus == ServiceMantle.Health.ServiceMigrationReadinessState.Succeeded
+    && app.Services.GetRequiredService<PersistentConfigurationFileStore>() is PostgresSettingsStore persistedSettings)
+{
+    await persistedSettings.ActivateAsync(builder.Configuration.GetValue("Database:InitializeOnStartup", true));
 }
 
 // Configure the HTTP request pipeline.

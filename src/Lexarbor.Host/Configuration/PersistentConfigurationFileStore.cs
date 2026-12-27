@@ -21,7 +21,7 @@ public class PersistentConfigurationFileStore
     public string DirectoryPath { get; }
     public string FilePath { get; }
 
-    public ConfigurationFileSnapshot Read()
+    public virtual ConfigurationFileSnapshot Read()
     {
         ValidatePaths();
         return File.Exists(FilePath)
@@ -36,7 +36,7 @@ public class PersistentConfigurationFileStore
         return File.Exists(path) ? ReadDocument(path).Document! : new JsonObject();
     }
 
-    public async Task CommitBytesAsync(byte[] bytes, CancellationToken cancellationToken, bool overwrite = true)
+    public virtual async Task CommitBytesAsync(byte[] bytes, CancellationToken cancellationToken, bool overwrite = true)
     {
         // Validate before touching a directory; a damaged file is never reset to defaults.
         Parse(bytes);

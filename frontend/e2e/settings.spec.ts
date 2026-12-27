@@ -90,13 +90,13 @@ test('the overview reports a configuration file that cannot be saved or was edit
   await mockSettings(page, () => catalog)
   catalog.storageAvailable = false
   await page.goto('/#/settings')
-  await expect(page.getByRole('alert')).toContainText('配置文件当前无法读取或写入')
+  await expect(page.getByRole('alert')).toContainText('数据库配置当前无法读取或写入')
   // The operator fixes the directory and reads again; an outside edit is reported next.
   catalog.storageAvailable = true
   catalog.externallyModified = true
   await reread(page).click()
   await expect(page.getByRole('alert')).toHaveCount(0)
-  await expect(page.getByRole('status', { name: '配置文件被外部修改' })).toContainText('在线保存已暂停，重启后恢复')
+  await expect(page.getByRole('status', { name: '数据库配置被外部修改' })).toContainText('在线保存已暂停，重启后恢复')
 })
 
 test('the search on the overview leads to the filtered list', async ({ page }) => {
@@ -250,14 +250,14 @@ test('a list of numbers is typed as text, checked in the page and sent as number
   await expect(save(page)).toBeDisabled()
   await page.getByRole('button', { name: '移除 soon', exact: true }).click()
   await save(page).click()
-  await expect(notice(page)).toContainText('已保存到配置文件')
+  await expect(notice(page)).toContainText('已保存到数据库')
   expect(bodies).toEqual([{ 'VocabularyLearning:Fsrs:LearningStepsMinutes': [5, 30] }])
 
   // A list left with nothing in it removes the key, so the next start reads the default.
   await page.getByRole('button', { name: '移除 5', exact: true }).click()
   await page.getByRole('button', { name: '移除 30', exact: true }).click()
   await save(page).click()
-  await expect(notice(page)).toContainText('已保存到配置文件')
+  await expect(notice(page)).toContainText('已保存到数据库')
   expect(bodies[1]).toEqual({ 'VocabularyLearning:Fsrs:LearningStepsMinutes': null })
 })
 
@@ -275,7 +275,7 @@ test('a list of numbers the server reports is edited as text and sent back as nu
   await expect(save(page)).toHaveCount(0)
   await page.getByRole('button', { name: '移除 30', exact: true }).click()
   await save(page).click()
-  await expect(notice(page)).toContainText('已保存到配置文件')
+  await expect(notice(page)).toContainText('已保存到数据库')
   expect(bodies).toEqual([{ 'VocabularyLearning:Fsrs:LearningStepsMinutes': [5] }])
 })
 
@@ -327,11 +327,11 @@ test('a live switch is saved with CSRF and the revision, then confirmed by a fre
   await expect(page.getByRole('status', { name: '未保存的修改' })).toHaveText('1 处未保存，1 项保存后立即生效')
   await save(page).click()
   await expect(save(page)).toHaveCount(0)
-  await expect(notice(page)).toHaveText('已保存到配置文件并立即生效，已回读确认。')
+  await expect(notice(page)).toHaveText('已保存到数据库并立即生效，已回读确认。')
   expect(puts).toBe(1)
   expect(gets).toBe(2)
   await expect(loginSwitch(page)).toBeChecked()
-  await expect(row(page, 'RateLimits:AdminLogin:Enabled')).toContainText('来源：配置文件')
+  await expect(row(page, 'RateLimits:AdminLogin:Enabled')).toContainText('来源：数据库配置')
 })
 
 test('a live switch and restart-only numbers go to their own endpoints, in order', async ({ page }) => {

@@ -410,17 +410,17 @@ one horizontally scrolling strip that keeps the current category in view.
 
 - **概览** (`/#/settings`) counts what is live, restart-only, read-only and waiting
   for a restart; each count leads to the filtered list. It names the categories that
-  hold waiting values and how to restart, reports a configuration file that cannot
+  hold waiting values and how to restart, reports a settings document that cannot
   be written or was edited outside the host, offers a search into the list, and shows
   the host facts no configuration changes (version, channel, revision, environment,
-  container, port, database, configuration file, sign-in state, model configuration
+  container, port, database, settings document, sign-in state, model configuration
   versions, process start).
 - **全部配置** (`/#/settings/all`) lists every key: searchable by Chinese name, key
   and description, filterable by how a change applies and by whether it is waiting or
   deployment-owned, narrowable to one category, and paged (10/20/50 per page). Below
   the phone breakpoint the table becomes one card per entry and the pager shows fewer page numbers to fit the screen. An entry opens its
   category page with that row scrolled into view and highlighted; the query keeps the
-  search, filter and category. It also names the keys in the file that Lexarbor does
+  search, filter and category. It also names the keys in the document that Lexarbor does
   not read, without their values.
 - The sixteen categories — 登录与身份, 请求限流, 网络与代理, 数据保护, 数据库, 音频存储,
   审核助手, 推理模型, 语音生成, 后台策略, 词汇学习, 学习服务连接, 投稿功能, 日志, 遥测
@@ -430,14 +430,14 @@ one horizontally scrolling strip that keeps the current category in view.
 Every row shows the key's Chinese name, its configuration key, what it does, where its
 value comes from (默认值, 配置文件, 环境变量, 启动参数), its bounds and default, and one of
 three badges: **立即生效** (green: saved and published at once), **重启生效** (amber:
-saved to the file and applied at the next start) or **只读** (grey, with a lock and the
+saved to PostgreSQL and applied at the next start) or **只读** (grey, with a lock and the
 reason the deployment owns it). A restart-only key that was saved but not yet applied
 carries **待重启** and shows the value in effect above the value the next start reads;
 its control edits the latter. A secret is told by presence on each side of that line —
 whether one is set now and whether the next start finds one — and by its action while
 it is edited: 更换 or 清除. An edited row is highlighted and marked **已修改**. A
 model connection that an upgrade left under an earlier release's section is shown
-under this release's key and says where the file still keeps it.
+under this release's key and says where the document still keeps it.
 
 A control follows the key's kind: a switch, a number input that states its range,
 a text or address input, a select, a list of tags (Enter adds, the × removes), or a
@@ -496,9 +496,9 @@ keeps credentials and objects; incomplete configuration can be saved while disab
 
 Save sends only changed editable values and explicit credential actions with
 CSRF and the current shared If-Match revision. A successful response confirms
-both file persistence and immediate runtime publication; it becomes the displayed
+both PostgreSQL persistence and immediate runtime publication; it becomes the displayed
 effective configuration and clears the secret inputs. The first save creates the
-configuration file automatically. Reloading or restarting retains the result.
+settings document automatically. Reloading or restarting retains the result.
 Being enabled confirms local validity, not remote connectivity or permission;
 verify an actual upload and playback. Existing audio or active operations prevent
 destination changes with 409 and require a separate migration. The advanced upload,
@@ -759,3 +759,8 @@ manual review access.
 
 These are additive read-only API/UI changes: no database migration or catalog,
 learning-plan, model configuration or scheduling change is introduced.
+
+
+The settings storage fact identifies PostgreSQL. Legacy JSON field names are retained
+for API compatibility. The administrator role can be changed from the identity settings
+page after adoption. Restart and sign in again to validate the new role.

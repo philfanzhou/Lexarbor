@@ -2,6 +2,21 @@
 
 Use this procedure only on a new, isolated PostgreSQL restore when the original Data Protection root key is unavailable. If the matching key exists, use the normal [deployment and backup procedure](Deployment.md). Normal startup still fails closed on an unreadable key ring. No migration, new HTTP route or original key is required.
 
+## Stored settings after adoption
+
+Include `lexarbor_control` in the full restore. Compare its singleton row and revision
+with the backup inventory. A backup made before import still needs the legacy inputs.
+The plan binds to the settings revision and the recoverable settings. Apply re-seals
+known non-secret settings with the replacement root in the same transaction as the
+caller rotation. It preserves the administrator role, model choices, submission book,
+audio location and voice settings. Unknown fields, comparison keys and credentials
+are discarded. Audio is disabled until a new credential is configured and verified.
+
+Recreate deployment overrides and bootstrap inputs. Do not mount the old credential
+file. Keep egress blocked until endpoints and issuer are verified. Sign in using the
+original role, test denial for another role, then replace storage and provider keys
+in System settings. Review pending work before enabling workers and playback.
+
 ## Prepare an isolated restore
 
 **Back up the entire database, including every `learn_*` schema.** Each caller's learner identities, schedules, memory cards and progress live in a schema derived from the exact caller ID. A public-only dump omits them. Compare the preview's learning schema count to the backup inventory, including schemas for inactive callers. A never-used learning caller can legitimately have no storage. If an established caller lacks storage, stop and recover the missing schema before any requests can initialize it as empty.

@@ -286,7 +286,7 @@ check_root_key_file() {
 }
 
 # The image keeps no database: /app/data holds only the persistent
-# configuration and the root-key file.
+# legacy import (if present) and the root-key file.
 check_no_database_file() {
   local container_name="$1"
   docker exec "$container_name" sh -ec 'test -z "$(find /app/data -name "*.db*" -print -quit)"'
@@ -448,15 +448,15 @@ start_bind_mounted_container "$FRESH_CONTAINER" lexarbor_fresh "$fresh_data"
 check_runs_unprivileged "$FRESH_CONTAINER"
 check_root_key_file "$FRESH_CONTAINER"
 check_no_database_file "$FRESH_CONTAINER"
-test -s "$fresh_data/appsettings.json"
-test "$(docker exec "$FRESH_CONTAINER" stat -c '%a' /app/data/appsettings.json)" = 600
-cmp --silent src/Lexarbor.Host/appsettings.json "$fresh_data/appsettings.json"
-! grep -q 'ConnectionStrings' "$fresh_data/appsettings.json"
+test ! -e "$fresh_data/appsettings.json"
+test "$(psql_db lexarbor_fresh --command 'SELECT count(*) FROM lexarbor_control.configuration WHERE envelope IS NOT NULL')" = 1
+psql_db lexarbor_fresh --command 'SELECT settings FROM lexarbor_control.configuration' >"$TEST_ROOT/recoverable.json"
+! grep -qE 'ConnectionStrings|AccessKey|SecretKey|ApiKey|ClientSecret' "$TEST_ROOT/recoverable.json"
 docker exec "$FRESH_CONTAINER" sh -c 'sha256sum /app/data/data-protection-root-key' >"$TEST_ROOT/original-key-hashes"
 
 echo "Checking new-container login limit defaults to disabled"
 jq --exit-status '.RateLimits.AdminLogin.Enabled == false and (.RateLimits | has("PublicApi") | not)' \
-  "$fresh_data/appsettings.json" >/dev/null
+  "$TEST_ROOT/recoverable.json" >/dev/null
 fresh_port="$(docker port "$FRESH_CONTAINER" 5008/tcp | head -n 1 | awk -F: '{print $NF}')"
 for _ in $(seq 1 11); do
   probe_status="$(curl --silent --show-error --dump-header "$TEST_ROOT/rate-headers" --output /dev/null --write-out '%{http_code}' \
@@ -479,8 +479,8 @@ echo "Checking specific-audio edits and enrichment discovery/service state survi
 invalidation_data="$TEST_ROOT/audio-invalidation"
 mkdir -p "$invalidation_data"
 chmod 700 "$invalidation_data"
-cp "$fresh_data/appsettings.json" "$fresh_data/data-protection-root-key" "$invalidation_data/"
-cp "$invalidation_data/appsettings.json" "$TEST_ROOT/invalidation-settings-before.json"
+cp "$fresh_data/data-protection-root-key" "$invalidation_data/"
+test ! -e "$invalidation_data/appsettings.json"
 clone_database lexarbor_fresh lexarbor_invalidation
 zero_hash="$(printf '0%.0s' $(seq 1 64))"
 plan_json='{"SpokenText":"Cleanup probe","PronunciationHint":"Synthetic saved plan","Phonetic":null,"PartsOfSpeech":[],"InferredEntryKind":null,"Preparation":null}'
@@ -557,7 +557,7 @@ snapshot_tables lexarbor_invalidation "${invalidation_tables[@]}" >"$TEST_ROOT/i
 for recreation in 1 2; do
   start_bind_mounted_container "$EXISTING_CONTAINER" lexarbor_invalidation "$invalidation_data"
   docker rm -f "$EXISTING_CONTAINER" >/dev/null
-  cmp "$TEST_ROOT/invalidation-settings-before.json" "$invalidation_data/appsettings.json"
+  test ! -e "$invalidation_data/appsettings.json"
   snapshot_tables lexarbor_invalidation "${invalidation_tables[@]}" >"$TEST_ROOT/invalidation-after.txt"
   cmp "$TEST_ROOT/invalidation-before.txt" "$TEST_ROOT/invalidation-after.txt"
   test "$(psql_db lexarbor_invalidation --command 'SELECT count(*) FROM vocabulary_audio_binding')" = 0
@@ -570,7 +570,7 @@ echo "Checking immutable review outcomes and automatic retry state survive conta
 review_data="$TEST_ROOT/submission-review"
 mkdir -p "$review_data"
 chmod 700 "$review_data"
-cp "$fresh_data/appsettings.json" "$fresh_data/data-protection-root-key" "$review_data/"
+cp "$fresh_data/data-protection-root-key" "$review_data/"
 clone_database lexarbor_fresh lexarbor_review
 validated_review='{"AttemptId":"staged-attempt","SubmissionId":"pending-auto","Verdict":"accept","PartOfSpeech":null,"Meaning":null,"PhoneticUk":null,"PhoneticUs":null,"Comment":null,"Model":"synthetic-model","ReviewedAt":"2026-11-02T00:00:00+00:00"}'
 psql_db lexarbor_review <<SQL
@@ -626,7 +626,7 @@ for probe_mode in file environment arguments; do
       probe_args=(--RateLimits:AdminLogin:Enabled "$login_enabled" --RateLimits:PublicApi:Enabled true)
     fi
     docker run --detach --name "$EXISTING_CONTAINER" \
-      --network "$NETWORK_NAME" --env "ConnectionStrings__Default=$(connection_string lexarbor_rate)" \
+      --network "$NETWORK_NAME" --env "ConnectionStrings__Default=$(connection_string "lexarbor_rate_${probe_mode}_${login_enabled}")" \
       --user "$(id -u):$(id -g)" --volume "$rate_data:/app/data" \
       --publish 127.0.0.1::5008 ${probe_env[@]+"${probe_env[@]}"} "$IMAGE_NAME" ${probe_args[@]+"${probe_args[@]}"} >/dev/null
     wait_for_health "$EXISTING_CONTAINER"
@@ -657,12 +657,12 @@ check_root_key_file "$FRESH_CONTAINER"
 docker exec "$FRESH_CONTAINER" sh -c 'sha256sum /app/data/data-protection-root-key' >"$TEST_ROOT/restarted-key-hashes"
 cmp --silent "$TEST_ROOT/original-key-hashes" "$TEST_ROOT/restarted-key-hashes"
 check_catalog_is_empty "$FRESH_CONTAINER"
-cmp --silent src/Lexarbor.Host/appsettings.json "$fresh_data/appsettings.json"
+test ! -e "$fresh_data/appsettings.json"
 docker rm -f "$FRESH_CONTAINER" >/dev/null
 
 echo "Checking a read-only data directory with its files in place still serves"
 # The database is on the server, so a read-only /app/data that already holds
-# the configuration and root-key files has nothing left to write.
+# the root-key file has nothing left to write.
 start_container "$EXISTING_CONTAINER" lexarbor_fresh \
   --user "$(id -u):$(id -g)" --volume "$fresh_data:/app/data:ro"
 check_catalog_is_empty "$EXISTING_CONTAINER"
@@ -672,7 +672,7 @@ echo "Checking a wrong root key fails startup without logging key material"
 wrong_key_data="$TEST_ROOT/wrong-key"
 mkdir -p "$wrong_key_data"
 chmod 700 "$wrong_key_data"
-cp "$fresh_data/appsettings.json" "$wrong_key_data/appsettings.json"
+
 # A fresh random root key does not match the database's existing key rows.
 head -c 32 /dev/urandom | base64 >"$wrong_key_data/data-protection-root-key"
 chmod 600 "$wrong_key_data/data-protection-root-key"
@@ -682,7 +682,7 @@ echo "Checking a loose root-key file fails startup"
 loose_key_data="$TEST_ROOT/loose-key"
 mkdir -p "$loose_key_data"
 chmod 700 "$loose_key_data"
-cp "$fresh_data/appsettings.json" "$loose_key_data/appsettings.json"
+
 cp "$fresh_data/data-protection-root-key" "$loose_key_data/data-protection-root-key"
 chmod 644 "$loose_key_data/data-protection-root-key"
 check_key_startup_rejected lexarbor_fresh "$loose_key_data"

@@ -24,7 +24,7 @@ public sealed class AudioStorageSettingsTests : IDisposable
     public AudioStorageSettingsTests() => File.WriteAllText(Path.Combine(_root, "appsettings.json"),
         """{"Logging":{"LogLevel":{"Default":"Information","Microsoft.AspNetCore":"Warning","Microsoft.EntityFrameworkCore.Database.Command":"Warning"}},"Unknown":{"retain":42},"RateLimits":{"AdminLogin":{"Enabled":false}}}""");
     private VocabularyWebApplicationFactory Factory(Dictionary<string, string?>? config = null) => new("Testing", true,
-        extraConfiguration: config, contentRootPath: _root);
+        extraConfiguration: config, legacyFileStore: true, contentRootPath: _root);
     private static HttpClient Admin(VocabularyWebApplicationFactory factory)
     {
         var client = factory.CreateClient(); client.DefaultRequestHeaders.Authorization = new("Bearer", factory.CreateToken("admin")); return client;

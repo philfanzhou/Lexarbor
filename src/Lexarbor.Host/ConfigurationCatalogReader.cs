@@ -33,7 +33,7 @@ public sealed class ConfigurationCatalogReader(PersistentConfigurationCoordinato
         var rate = SystemSettingsEndpoints.Response(read, rateLimits.Current);
         var storage = AudioStorageSettingsEndpoints.Response(read, audio.CopyCurrentOptions());
         var model = EnrichmentSettingsEndpoints.Body(read, enrichment.Current);
-        return new(read.Revision, read.StorageAvailable, File.Exists(store.FilePath), read.ExternallyModified,
+        return new(read.Revision, read.StorageAvailable, store is PostgresSettingsStore || File.Exists(store.FilePath), read.ExternallyModified,
             ConfigurationCatalog.Fields.Select(field => Field(field, read, rate, storage, model)).ToArray(),
             ConfigurationCatalog.Groups.Select(group =>
                 new ConfigurationCatalogEndpoints.GroupResponse(group.Id, group.Area, group.Name, group.Description)).ToArray(),
@@ -176,8 +176,9 @@ public sealed class ConfigurationCatalogReader(PersistentConfigurationCoordinato
         new("httpPort", "HTTP listen port", ApplicationFacts.HttpPort.ToString(CultureInfo.InvariantCulture), "HTTP/1 only"),
         new("serviceName", "Service name", ApplicationFacts.ServiceName, "Fixed"),
         new("database", "Database", "PostgreSQL", DatabaseLocation(read.Catalog.GetValueOrDefault(ConfigurationCatalog.ConnectionString)?.Text)),
-        new("configurationFile", "Configuration file", ApplicationFacts.ConfigurationFile,
-            File.Exists(store.FilePath) ? "Created" : "Not created yet"),
+        new("configurationFile", "Configuration storage",
+            store is PostgresSettingsStore ? "PostgreSQL" : ApplicationFacts.ConfigurationFile,
+            store is PostgresSettingsStore || File.Exists(store.FilePath) ? "Created" : "Not created yet"),
         new("administratorSignIn", "Administrator sign-in", login.Available ? "configured" : "not configured",
             AdminOidcSettings.CallbackPath),
         // Durable version metadata for the model configuration; not supplier availability.

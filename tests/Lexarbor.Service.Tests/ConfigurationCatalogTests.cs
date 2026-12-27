@@ -48,7 +48,7 @@ public sealed class ConfigurationCatalogTests : IDisposable
     }
 
     private VocabularyWebApplicationFactory Factory(Dictionary<string, string?>? config = null) =>
-        new("Testing", true, extraConfiguration: config, contentRootPath: _root);
+        new("Testing", true, extraConfiguration: config, legacyFileStore: true, contentRootPath: _root);
 
     // A Bearer token carrying the administrator role the given host requires.
     private static HttpClient Admin(VocabularyWebApplicationFactory factory, string role = "admin")
@@ -107,6 +107,35 @@ public sealed class ConfigurationCatalogTests : IDisposable
         JsonNode? current = document;
         foreach (var part in parts.SkipLast(1)) current = current is JsonObject owner ? owner[part] : null;
         return current is JsonObject parent && parent.TryGetPropertyValue(parts[^1], out var value) && value is null;
+    }
+
+    [Fact]
+    public async Task PostgresAdoptsLegacyAndKeepsAdminEditsWhenTheFileIsGone()
+    {
+        Seed("""{"AdminAuthentication":{"RequiredRole":"reviewer"},"Audio":{"KeyPrefix":"recordings/"}}""");
+        var shared = Guid.NewGuid().ToString("N");
+        VocabularyWebApplicationFactory Host() => new("Testing", true, sharedDatabase: shared,
+            contentRootPath: _root, keyContentRoot: _root);
+        using (var first = Host())
+        using (var client = Admin(first, "reviewer"))
+        {
+            var (before, after) = await Save(client, """{"AdminAuthentication:RequiredRole":"editor"}""");
+            Assert.Equal("PostgreSQL", Fact(before, "configurationFile").GetProperty("value").GetString());
+            Assert.True(Field(after, "AdminAuthentication:RequiredRole").GetProperty("pendingRestart").GetBoolean());
+            Assert.Equal(HttpStatusCode.PreconditionFailed, (await Save(client, Revision(before),
+                """{"AdminAuthentication:RequiredRole":"stale"}""")).Status);
+        }
+        Assert.DoesNotContain("editor", await File.ReadAllTextAsync(FilePath, Ct));
+        foreach (var remove in new[] { false, true })
+        {
+            if (remove) File.Delete(FilePath);
+            using var restarted = Host();
+            using var denied = Admin(restarted, "reviewer");
+            Assert.Equal(HttpStatusCode.Forbidden, (await denied.GetAsync(CatalogUrl, Ct)).StatusCode);
+            using var allowed = Admin(restarted, "editor");
+            await Read(allowed);
+            Assert.Equal("recordings/", restarted.Services.GetRequiredService<IConfiguration>()["Audio:KeyPrefix"]);
+        }
     }
 
     private void Seed(string json)

@@ -7,7 +7,7 @@ const props = defineProps<{ facts: SettingFact[] }>()
 
 const labels: Record<string, string> = {
   version: '版本', environment: '运行环境', container: '容器内运行', httpPort: 'HTTP 监听端口', serviceName: '服务名',
-  configurationFile: '配置文件', administratorSignIn: '管理员登录', enrichmentConfigurationReady: '模型配置版本',
+  configurationFile: '数据库配置', administratorSignIn: '管理员登录', enrichmentConfigurationReady: '模型配置版本',
   startedAt: '进程启动时间（UTC）'
 }
 const channels: Record<string, string> = { release: '正式版', edge: '边缘版', development: '开发版' }

@@ -65,7 +65,7 @@ public sealed class PreparedConfigurationChange(Action publish, Action? discard 
     }
 }
 
-/// <summary>One singleton serializes all settings modules and owns the shared file revision.</summary>
+/// <summary>One singleton serializes all settings modules and owns the shared document revision.</summary>
 public sealed class PersistentConfigurationCoordinator
 {
     // Only these fields may be edited online. Modules submit their complete target fields,
@@ -128,7 +128,8 @@ public sealed class PersistentConfigurationCoordinator
             }
             foreach (var key in _startup.Keys)
             {
-                if (provider.TryGet(key, out var value))
+                if (!(store is PostgresSettingsStore && key.Equals(PostgresSettingsStore.Role, StringComparison.OrdinalIgnoreCase))
+                    && provider.TryGet(key, out var value))
                 {
                     _overrides[key] = value;
                 }
@@ -290,7 +291,7 @@ public sealed class PersistentConfigurationCoordinator
                 var success = new ConfigurationSaveResult(ConfigurationSaveStatus.Success, nextRevision);
                 try
                 {
-                    // Detect disk changes during candidate preparation as well.
+                    // Detect external changes during candidate preparation as well.
                     if (!RefreshDisk())
                     {
                         return new(ConfigurationSaveStatus.StorageFailure);
@@ -301,6 +302,10 @@ public sealed class PersistentConfigurationCoordinator
                     }
                     await _store.CommitBytesAsync(bytes, cancellationToken);
                 }
+                catch (SettingsConflictException)
+                {
+                    return new(ConfigurationSaveStatus.Conflict);
+                }
                 catch (Exception exception) when (IsStorageError(exception))
                 {
                     return new(ConfigurationSaveStatus.StorageFailure);
@@ -309,7 +314,7 @@ public sealed class PersistentConfigurationCoordinator
                 _diskBytes = bytes;
                 _revision = nextRevision;
                 _sources = nextSources;
-                // There is deliberately no token check after the atomic file replacement.
+                // There is deliberately no token check after the atomic store commit.
                 candidate.Publish();
                 return success;
             }
@@ -340,6 +345,11 @@ public sealed class PersistentConfigurationCoordinator
             }
             return true;
         }
+        catch (SettingsConflictException)
+        {
+            _externalChange = true;
+            return true;
+        }
         catch (Exception exception) when (IsStorageError(exception))
         {
             return false;
@@ -348,6 +358,8 @@ public sealed class PersistentConfigurationCoordinator
 
     private ConfigurationFieldSource FindSource(string key)
     {
+        if (_store is PostgresSettingsStore && key == PostgresSettingsStore.Role)
+            return new(ConfigurationValueSource.File, true);
         foreach (var provider in _configuration.Providers.Reverse())
         {
             if (!provider.TryGet(key, out _))
@@ -362,6 +374,7 @@ public sealed class PersistentConfigurationCoordinator
             {
                 return new(ConfigurationValueSource.CommandLine, false);
             }
+            if (IsFile(provider)) return new(ConfigurationValueSource.File, true);
             if (provider is JsonConfigurationProvider json)
             {
                 return new(IsFile(json) ? ConfigurationValueSource.File : ConfigurationValueSource.Default, true);
@@ -371,9 +384,11 @@ public sealed class PersistentConfigurationCoordinator
         return new(ConfigurationValueSource.Default, true);
     }
 
-    // Whether a provider is the persisted data file rather than the image defaults,
+    // Whether a provider is the persisted settings document rather than the image defaults,
     // the environment or the command line.
-    private bool IsFile(IConfigurationProvider provider) => provider is JsonConfigurationProvider json
+    private bool IsFile(IConfigurationProvider provider) => (_store is PostgresSettingsStore postgres && postgres.Provider == provider)
+        || provider is JsonStreamConfigurationProvider
+        || provider is JsonConfigurationProvider json
         && json.Source.FileProvider?.GetFileInfo(json.Source.Path!).PhysicalPath == _store.FilePath;
 
     // The next start composes defaults, then the file, then the environment and command
@@ -623,7 +638,7 @@ public sealed class PersistentConfigurationCoordinator
 
     // Writes one key into a document. .NET also accepts colon-delimited property names; update
     // their semantic location without creating a duplicate flattened key on the next startup.
-    private static void Write(JsonObject document, string key, JsonNode? value, bool keepNull)
+    internal static void Write(JsonObject document, string key, JsonNode? value, bool keepNull)
     {
         // A null removes a persisted key, so the next start falls back to the default — unless the
         // null is itself the value a module submitted for a key it cleared, which then stays: the

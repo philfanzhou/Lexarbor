@@ -381,7 +381,7 @@ public sealed class PersistentConfigurationCoordinatorTests : IDisposable
     public async Task HostStartup_LoadsOptionalDataFileAndDoesNotGenerateMissingFile(bool existing)
     {
         if (existing) Seed("{\"StartupProbe\":\"from-data-file\",\"Audio\":{\"Enabled\":false}}");
-        using var factory = new TestInfrastructure.VocabularyWebApplicationFactory("Testing", true, contentRootPath: _root);
+        using var factory = new TestInfrastructure.VocabularyWebApplicationFactory("Testing", true, legacyFileStore: true, contentRootPath: _root);
         var configuration = factory.Services.GetRequiredService<IConfiguration>();
         Assert.Equal(existing ? "from-data-file" : null, configuration["StartupProbe"]);
         Assert.Equal(existing, File.Exists(FilePath));
@@ -406,7 +406,7 @@ public sealed class PersistentConfigurationCoordinatorTests : IDisposable
         Assert.Equal(bytes, snapshot.Bytes);
         Assert.Equal("保留🌳", snapshot.Document!["Unknown"]!["Value"]!.GetValue<string>());
 
-        using (var factory = new TestInfrastructure.VocabularyWebApplicationFactory("Testing", true, contentRootPath: _root))
+        using (var factory = new TestInfrastructure.VocabularyWebApplicationFactory("Testing", true, legacyFileStore: true, contentRootPath: _root))
         {
             var configuration = factory.Services.GetRequiredService<IConfiguration>();
             Assert.False(configuration.GetValue<bool>("Audio:Enabled"));
@@ -418,7 +418,7 @@ public sealed class PersistentConfigurationCoordinatorTests : IDisposable
                 (await coordinator.SaveAsync(read.Revision, Switch("RateLimits:AdminLogin:Enabled", true), Prepare, Ct)).Status);
         }
 
-        using var restarted = new TestInfrastructure.VocabularyWebApplicationFactory("Testing", true, contentRootPath: _root);
+        using var restarted = new TestInfrastructure.VocabularyWebApplicationFactory("Testing", true, legacyFileStore: true, contentRootPath: _root);
         var restartedConfiguration = restarted.Services.GetRequiredService<IConfiguration>();
         Assert.True(restartedConfiguration.GetValue<bool>("RateLimits:AdminLogin:Enabled"));
         Assert.False(restartedConfiguration.GetValue<bool>("Audio:Enabled"));

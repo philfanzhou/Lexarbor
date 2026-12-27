@@ -6,8 +6,8 @@
 # The password is required and is never stored here. It ends up inside a
 # connection string, so it must not contain a semicolon. The database lives on
 # the named volume `postgres-data`; back it up with pg_dump (see
-# docs/development/Deployment.md). `lexarbor-data` keeps the persistent
-# appsettings.json and, unless a root key is injected through
+# docs/development/Deployment.md). PostgreSQL owns settings after import.
+# `lexarbor-data` keeps the legacy input and, unless a root key is injected through
 # DataProtection__RootKey, the Data Protection root-key file. Other settings,
 # such as administrator login, are added to the lexarbor service's environment
 # in the same way as ConnectionStrings__Default below; see the Deployment guide.

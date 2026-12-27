@@ -40,7 +40,7 @@ docker build -t lexarbor:latest .
 The multi-stage build compiles the Vue frontend, publishes the .NET backend, and copies the static files into the Host output. The runtime image exposes HTTP port 5008 and stores durable state in `/app/data`:
 
 - The database lives on a PostgreSQL server, not in the image or under `/app/data`; see [Database](#database).
-- `/app/data/appsettings.json` contains the operator-managed application configuration.
+- `lexarbor_control.configuration` in PostgreSQL owns settings. `/app/data/appsettings.json` is a legacy bootstrap input.
 - `/app/data/data-protection-root-key` holds the Data Protection root key (unless `LEXARBOR_DATA_PROTECTION_ROOT_KEY` injects one).
 - `/app/data/photo-import-traces/` keeps the 50 most recent notebook photo imports (each photo and a JSON trace, up to about 1 GB) for troubleshooting; see [Photo import traces](../api/LearnerProgress.md#photo-import-traces).
 
@@ -162,36 +162,40 @@ The first check is deferred by 30 seconds, which covers migrations on a first
 start. Note that Docker reports an unhealthy container but does not restart it;
 `--restart unless-stopped` acts on the process exiting, not on the health status.
 
-On the first container startup, Lexarbor copies the image's built-in `appsettings.json` to `/app/data/appsettings.json`. If that file already exists, Lexarbor loads it without modifying it. Configuration precedence is:
+On first adoption keep the existing data mount, root key and deployment overrides.
+A new container imports image defaults without creating a local settings file. Startup reads
+the old JSON, imports its settings and adopts the effective administrator role
+(including environment and command-line overrides). Check the administrator role,
+submission book, audio prefix, models and voices in System settings before removing
+the old file. Keep the file private during the rollback window. It may contain credentials.
 
-1. image defaults;
-2. `/app/data/appsettings.json`;
-3. explicitly supplied environment variables;
-4. command-line arguments.
-
-Therefore the persistent file controls normal deployments, while an explicit environment variable remains available for secret injection or an emergency override. When `/app/data` is not bound to a host directory or named volume, Docker's image-declared anonymous volume still lets the application run, but a newly created container will not automatically reuse that data.
+The host always needs the database connection and the root key source outside
+PostgreSQL. Supply these separately before retiring a file that provided them.
+The order for other options is image defaults, the PostgreSQL document, environment
+then command line. The adopted administrator role belongs to PostgreSQL and stale
+deployment values no longer override it. Keep deployment inputs reproducible.
+Use the same root key on every ordinary restart.
 
 ### Persistent settings writes
 
-The Host loads `<contentRoot>/data/appsettings.json` in every environment with the
-same precedence shown above. Outside a container this file is optional: startup
-and reading settings do not create it. Container first-start bootstrap continues
-to copy the image template. No temporary `.appsettings.json.*.tmp` file is loaded.
+The startup gate validates the catalog first. With initialization enabled, the
+application creates the independent control schema using a transaction and advisory
+lock. Grant the role schema creation rights for adoption. With initialization disabled
+on an older database, upgrade once with initialization enabled before saving settings.
+An unreadable existing settings row or wrong key stops startup.
 
-The Host settings coordinator writes only catalogued fields in the shared file,
-and only what an administrator submitted: it never copies environment or
-command-line values into the file, and it never writes the database connection
-string or the Data Protection root key. A credential is written only when an
-administrator explicitly replaces or clears it. A first save uses the
-built-in template, or an empty JSON object when the template is absent. If the
-file or directory disappears during this process, the last valid complete file
-snapshot is used instead, retaining other settings and saved S3 credentials.
-Existing files and templates accept UTF-8, including a BOM, and BOM-marked UTF-16
-LE/BE or UTF-32 LE/BE, matching the .NET JSON configuration provider. Settings
-saves serialize the complete document as UTF-8 without a BOM.
-Unknown sections and keys are preserved by JSON meaning; original formatting is
-not preserved. Settings modules prepare and validate a complete candidate before
-saving, and publish their runtime snapshot only after the file commit succeeds.
+Administrative saves persist a complete encrypted working document and an allowlisted
+recovery document together. The recovery copy includes recognized, editable
+non-secret deployment choices at adoption or the last save. Recreate subsequent
+deployment-only changes separately. Bootstrap secrets are excluded. Unknown legacy fields
+survive normal operation only. Live changes publish after commit. Restart-only changes
+apply on the next launch. A stale revision cannot overwrite another writer.
+The legacy JSON remains unchanged. A database-only restoration must use a backup from
+after adoption, including the control schema. See [offline recovery](DisasterRecovery.md).
+
+Roll back by synchronizing any subsequent edits into the old configuration before
+starting the previous version. Restore the matching database, root and bucket if
+rolling back a key rotation. Never run both releases as writers.
 
 ### Restart-only settings from the settings page
 
@@ -221,41 +225,17 @@ and the page reports the server and database alone, never its credential) and
 the Data Protection root key (replacing it signs every administrator out). The
 keys of settings that were removed stay listed as tripwires they are. A key
 supplied by the environment or the command line is read-only as well, whatever
-the file holds. A model connection that an upgrade left under an earlier
+the document holds, except for the adopted administrator role. A model connection that an upgrade left under an earlier
 release's section (`Enrichment:Text`, `Enrichment:Tts` or `MeaningSubmissions:Ai`)
-is shown under this release's key, with the place the file still keeps it; a
+is shown under this release's key, with the place the database still keeps it; a
 successful save of that module then moves it to `Models`, as described in
 [the configuration key inventory](Configuration.md#upgrading). See the
 [catalog and startup settings contract](../api/SystemSettings.md#configuration-catalog-and-startup-settings).
 
-New data directories use Unix mode `0700`; new configuration and same-directory
-temporary files use `0600`. Existing directories retain their ownership and
-permissions. The service's existing non-root user must be able to create and
-rename files in that directory; a readable but read-only mount can still start
-and serve normal business, but cannot save settings. Keep any existing
-credential-bearing file owner-only too. Files and directory paths containing
-symbolic links, malformed/non-object JSON, duplicate keys (case-insensitive),
-and conflicting colon-delimited configuration keys are refused. Damaged files
-are never silently replaced with defaults.
-
-All modules share one in-process lock and an opaque strong revision. Missing,
-malformed or stale revisions and edits to environment/command-line-covered
-fields are rejected before writing. A successful save flushes a temporary file
-and atomically renames it over the target. Cancellation before that commit keeps
-the original file and runtime snapshot; disconnecting after it still completes
-runtime publication. After an interrupted process, restart reads either the
-complete old or complete new file. Stranded temporary files may be removed while
-the host is stopped. This does not promise durability against every hardware
-failure, and does not support multiple hosts writing this file.
-
-For manual configuration changes, stop the host, edit the complete file, and
-restart. A disk edit detected while the host is running changes the revision and
-blocks online saves until restart, preserving the operator's edit and the
-startup validation boundary. Online manual editing racing an unlocked rename
-is unsupported. For a permission, disk or JSON failure, fix the file/directory
-and reread settings; the old runtime snapshot remains in use. Recover a missing
-file by a valid settings save in the running process, or restore the complete
-configuration file before starting a new process.
+Keep any legacy credential file owner-only. The initial importer rejects unsafe links,
+malformed JSON and duplicate paths. All modules share a revision. A conflicting
+database edit requires restarting the writer. After a connection failure check the
+committed configuration before retrying. Do not restore the legacy file over newer edits.
 
 ## Service identity
 
@@ -391,9 +371,10 @@ as administrator login or an injected `DataProtection__RootKey`, to the
 The database is no longer a file under `/app/data`. Back it up with `pg_dump`
 (for example `pg_dump --format=custom --file=lexarbor.dump lexarbor`), and for
 deployments that hold learner data use continuous archiving for point-in-time
-recovery. Back up the Data Protection root key (the injected value or
-`/app/data/data-protection-root-key`) separately from the dump, and restore the
-two together: the key rows inside the database are protected by that root key.
+recovery. Include all control and learner schemas. For an ordinary restart the
+root must match the database. If it is intentionally not retained, use the
+[offline recovery procedure](DisasterRecovery.md) on an isolated restore before
+normal startup. Restore the matching private audio bucket and reissue credentials.
 
 ### Recovering from enrichment scheduling timeouts
 
@@ -504,7 +485,7 @@ See [the persistence contract](../database/README.md#enrichment-task-persistence
 for per-step budgets, durable waits and final-transaction execution guards.
 
 Use the same fixed `/app/data` bind mount or named volume across container/image
-replacement. Back up the complete database, `/app/data/appsettings.json`, matching
+replacement. Back up the complete database including `lexarbor_control`, matching
 root key and private audio bucket consistently. Plans, separate dispatch/failure
 counts, all rounds/wait history, lease fences, content epochs and upload receipts
 survive restart; restart or a recovered provider does not reset exhausted work.
@@ -593,9 +574,8 @@ root-key file, or a cross-service key row stops startup with a fixed safe
 diagnostic — no key material, paths or provider detail. A database that was
 never verified — initialization disabled with migrations pending or the file
 unreadable — keeps the host serving with readiness not-ready instead; the first
-administrator login still fails safe. Losing the root key invalidates
-administrator sessions only: vocabulary
-data is unaffected and administrators sign in again.
+administrator login still fails safe. Losing the root key requires [offline recovery](DisasterRecovery.md). Vocabulary
+data survives. Replace credentials and sign in again.
 
 **Upgrade.** The upgrade adds the table and switches the ring; existing
 administrator sessions end once (they cannot outlive their access tokens
@@ -1597,17 +1577,16 @@ Deploy a reachable public S3 endpoint serving private MP3 objects and supporting
 
 ### Online request-limit settings
 
-Administrators can read the effective switch and save it at `/#/settings/rate-limits`, with its numbers beside it. Environment or command-line overrides are read-only. Saves use the shared opaque revision and atomic `/app/data/appsettings.json` writer, take effect for subsequent requests without restarting, and survive restart. Turning a policy off and on does not reset a live bucket. Read-only files/directories or unsafe targets return 503 without publishing the candidate. See [System settings API](../api/SystemSettings.md) for If-Match conflicts, persistence, sources, and uncertain network outcomes. Numeric quotas are saved for the next start from the same page.
+Administrators can read the effective switch and save it at `/#/settings/rate-limits`, with its numbers beside it. Environment or command-line overrides are read-only. Saves use the shared opaque revision and atomic PostgreSQL writer, take effect for subsequent requests without restarting, and survive restart. Turning a policy off and on does not reset a live bucket. Storage failures return 503 without publishing the candidate. See [System settings API](../api/SystemSettings.md) for If-Match conflicts, persistence, sources, and uncertain network outcomes. Numeric quotas are saved for the next start from the same page.
 
 ### Online S3 settings page
 
 Open the Audio storage (S3) category at `/#/settings/audio-storage` to
 configure the server access address, browser playback address, Region, private
-Bucket, KeyPrefix and credential actions. Save creates
-`<contentRoot>/data/appsettings.json` when absent (`/app/data/appsettings.json` in
-the container), preserves other sections, and activates the saved configuration
-without restarting. The page shows effective values and configuration sources;
-environment and command-line overrides are read-only. Advanced upload, queue,
+Bucket, KeyPrefix and credential actions. Saving updates PostgreSQL, preserves other
+sections and activates the saved configuration without restarting. The page shows
+effective values and configuration sources. Deployment overrides are read-only.
+Advanced upload, queue,
 timeout, recovery and signing settings are edited on the same page as
 [restart-only keys](#restart-only-settings-from-the-settings-page).
 
@@ -1657,10 +1636,8 @@ Speech styles are optional per locale: `Models:Speech:Uk:Style`, `Emotion`,
 `Pitch`, `Volume` and the corresponding `Us` keys. Defaults are empty style/emotion,
 zero pitch and volume one. Environment equivalents use double underscores, such as
 `Models__Speech__Uk__Emotion`; deployment overrides remain read-only online.
-Styles persist in the existing protected settings file. Default style additions
-preserve existing configuration versions; changed styles advance only their locale.
-No business database migration or new storage path is required. Back up the whole
-configuration file, including private version metadata, as before.
+Styles persist in the encrypted PostgreSQL document. Changes advance the affected
+locale version. Include the control schema and private metadata in ordinary backups.
 
 The administrator speech page offers explicit, potentially billable draft previews.
 They work before background generation is ready and do not require a text client
@@ -1691,26 +1668,12 @@ and publish audio under current execution authority. Fixed protocol tests do not
 replace real MiniMax/OpenAI listening acceptance. OpenAI's listed Speech models are
 scheduled to shut down on 2027-01-06; this foundation does not migrate to Realtime.
 
-Successful saves publish immutable review/enrichment snapshots only after atomic
-file replacement. Later review calls use the new endpoint/model/key; calls already
-started retain their captured snapshot. Shared rate-limit/S3 saves preserve these
-settings and vice versa. The same 0600 file contains private HMAC comparison
-metadata and independent opaque text/UK-TTS/US-TTS versions. Back up and restore the
-complete `/app/data/appsettings.json`, using the fixed bind mount or named volume
-across image replacement. HTTP ETags are not durable task versions. Do not copy
-private metadata into logs, UI responses or task history. Old configuration without
-version metadata still starts. Before workers start, enabled deployments atomically
-establish missing/changed persistent versions; failures retain safe waiting
-(`configurationReady: false`). Disabled deployments and GET do not create a file.
-Effective environment changes advance only affected versions at enabled startup;
-no deployment credential is copied into the file. Unavailable storage cannot silently
-enable generation.
-
-This feature adds no SQLite table or migration. Rolling back removes the new
-settings API/runtime consumer, not the saved file; preserve a pre-change
-configuration backup to restore prior settings. Unknown enrichment/private metadata
-is ignored by earlier images. Database version-gate and backup procedures remain
-unchanged.
+Successful saves publish immutable review and enrichment snapshots after the database
+commit. Active calls retain their captured snapshot. The encrypted document includes
+private version metadata. HTTP ETags are independent of these versions. During offline
+recovery, lost comparison keys are discarded. After restoring credentials, check new
+versions and pending work before enabling workers. No private metadata goes to the UI.
+For rollback retain the prior configuration privately until acceptance.
 
 ## Meaning submissions
 
@@ -1720,7 +1683,7 @@ Meaning submissions are off unless a supplementary book is configured. See the [
 |---|---|
 | `MeaningSubmissions:BookId` | ID of an existing, enabled book that receives approved submissions. Unset: submissions and approval answer `503`, and the review page shows a warning |
 | `Models:Reasoning:Endpoint` / `Model` | Optional OpenAI-compatible base URL (for example `https://api.example.com/v1`) and model; both set enables review advice |
-| `Models:Reasoning:ApiKey` | Optional server-only bearer key; set it through the protected review/enrichment settings API (0600 persistent file), or an environment override (`Models__Reasoning__ApiKey`, read-only online) |
+| `Models:Reasoning:ApiKey` | Optional server-only bearer key; set it through the protected review/enrichment settings API (encrypted settings), or an environment override (`Models__Reasoning__ApiKey`, read-only online) |
 | `Models:Reasoning:TimeoutSeconds` | 1–300, default 120 |
 | `MeaningSubmissions:Ai:AutoReviewEnabled` | Default false; online `reviewAssistant.autoReviewEnabled` explicitly authorizes automatic decisions |
 
@@ -1959,7 +1922,7 @@ It does not expose credentials, endpoint, model answer or review explanation.
 in the unchanged `/app/data/vocabulary.db`, preserving all old data and immutable
 AI history. The whole database includes expiring lease fences, retry times and
 bounded validated application input. Keep the same bind mount/named volume across
-replacement, and consistently back up database, `/app/data/appsettings.json`, root
+replacement, and consistently back up database including `lexarbor_control`, root
 key and matching private audio objects. A validated application failure resumes
 its exact staged attempt/model/time without a new supplier call. Unknown remote
 answers retry with a new attempt; exactly-once remote billing is not guaranteed.

@@ -17,7 +17,7 @@ const filters: { id: Filter; label: string }[] = [
   { id: 'all', label: '全部' }, { id: 'live', label: '立即生效' }, { id: 'restart', label: '重启生效' },
   { id: 'pending', label: '待重启' }, { id: 'overridden', label: '被部署覆盖' }, { id: 'readOnly', label: '只读' }
 ]
-const sourceText = { default: '默认值', file: '配置文件', environment: '环境变量', commandLine: '启动参数' } as const
+const sourceText = { default: '默认值', file: '数据库配置', environment: '环境变量', commandLine: '启动参数' } as const
 const applyText = { live: '立即生效', restart: '重启生效', readOnly: '只读' } as const
 const areas = [...new Set(settingGroups.map(item => item.area))]
 const sizes = [10, 20, 50]
@@ -204,8 +204,8 @@ function clear() {
 
       <details v-if="page.catalog.value.unknownFileKeys.length" class="lx-card lx-card--pad lx-details">
         <summary>
-          配置文件中还有 {{ page.catalog.value.unknownFileKeys.length }} 个 Lexarbor 不读取的键
-          <span class="lx-setting__meta">它们来自手工编辑或旧版本，可以保留，也可以停机后从文件中删除。</span>
+          数据库中还有 {{ page.catalog.value.unknownFileKeys.length }} 个 Lexarbor 不读取的键
+          <span class="lx-setting__meta">它们来自手工编辑或旧版本，仅列出名称，灾备恢复会忽略未知项。</span>
         </summary>
         <ul class="lx-unknown-keys">
           <li v-for="key in page.catalog.value.unknownFileKeys" :key="key"><code>{{ key }}</code></li>

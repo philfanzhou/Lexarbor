@@ -4,6 +4,7 @@ using System.Security.Claims;
 using System.Text;
 using Lexarbor.Database;
 using Lexarbor.Host.Authentication;
+using Lexarbor.Host.Configuration;
 using Lexarbor.Tests.Shared;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -41,6 +42,7 @@ public sealed class VocabularyWebApplicationFactory : WebApplicationFactory<Prog
     private readonly string _environment;
     private readonly bool _useProductionDatabase;
     private readonly string? _contentRootPath;
+    private readonly bool _legacyFileStore;
     private readonly bool _includeAppCredentials;
     private readonly string _provider;
     private readonly IReadOnlyDictionary<string, string?> _extraConfiguration;
@@ -59,7 +61,7 @@ public sealed class VocabularyWebApplicationFactory : WebApplicationFactory<Prog
         string? keyContentRoot = null,
         string? sharedDatabase = null,
         bool useProductionDatabase = false,
-        string? contentRootPath = null)
+        string? contentRootPath = null, bool legacyFileStore = false)
     {
         _ownsKeyContentRoot = keyContentRoot is null;
         // The ServiceMantle root-key source refuses a key file whose path
@@ -80,6 +82,7 @@ public sealed class VocabularyWebApplicationFactory : WebApplicationFactory<Prog
         _environment = environment;
         _useProductionDatabase = useProductionDatabase;
         _contentRootPath = contentRootPath;
+        _legacyFileStore = legacyFileStore;
         _includeAppCredentials = includeAppCredentials;
         _provider = provider;
         _extraConfiguration = extraConfiguration ?? new Dictionary<string, string?>();
@@ -173,6 +176,8 @@ public sealed class VocabularyWebApplicationFactory : WebApplicationFactory<Prog
                 .ToList();
             if (!networkSettings.Any(entry => entry.Name == "ConnectionStrings__Default"))
                 networkSettings.Add(("ConnectionStrings__Default", _databaseConnectionString));
+            // The settings envelope opens before the in-memory test overrides apply.
+            networkSettings.Add(("DataProtection__RootKeyFile", Path.Combine(_keyContentRoot, "root-key")));
             var previous = networkSettings
                 .Select(entry => (entry.Name, Value: Environment.GetEnvironmentVariable(entry.Name)))
                 .ToArray();
@@ -346,6 +351,10 @@ public sealed class VocabularyWebApplicationFactory : WebApplicationFactory<Prog
 
         builder.ConfigureServices(services =>
         {
+            // Explicit fixture for the legacy adapter's disk I/O and file failure tests.
+            // Every other host exercises the production PostgreSQL adapter.
+            if (_legacyFileStore)
+                services.Replace(ServiceDescriptor.Singleton(new PersistentConfigurationFileStore(_contentRootPath!)));
             services.AddSingleton<IStartupFilter, ClientAddressStartupFilter>();
             if (!_useProductionDatabase)
             {
