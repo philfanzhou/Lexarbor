@@ -61,7 +61,7 @@ public static class EnrichmentSettingsEndpoints
         {
             ["source"] = "default",
             ["editable"] = false,
-            ["reason"] = "Determined by the speech endpoint."
+            ["reason"] = "Determined by the speech adapter and endpoint."
         };
         body["fields"] = sources;
         return body;
@@ -114,7 +114,7 @@ public static class EnrichmentSettingsEndpoints
             if (name == "enrichment.tts.provider")
             {
                 if (!supplied.Add(name) || property.Value.ValueKind != JsonValueKind.String
-                    || property.Value.GetString() is not ("MiniMaxNative" or "OpenAICompatible")) return false;
+                    || property.Value.GetString() is not ("MiniMaxNative" or "OpenAICompatible" or Integration.SpeechProviderCapabilities.NewApi)) return false;
                 continue;
             }
             if (name is "enrichment.fieldsEnabled" or "enrichment.audioEnabled")

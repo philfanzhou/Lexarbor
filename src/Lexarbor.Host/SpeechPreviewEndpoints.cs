@@ -61,6 +61,8 @@ public static class SpeechPreviewEndpoints
                 new KeyValuePair<string, string?>(p.Key, p.Value?.ToString()))).Build();
             using var lifetime = config as IDisposable;
             candidate = new(EnrichmentConfigurationFields.Read(config));
+            if (candidate.Tts.ReusesKeyAcrossRelayChange(captured.Snapshot.Enrichment.Tts))
+                return Error(400, "replace_api_key");
         }
         catch (InvalidOperationException) { return Error(400, "invalid_preview"); }
         using var lease = admission.Acquire(out var retry);

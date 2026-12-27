@@ -46,6 +46,85 @@ public sealed partial class EnrichmentSettingsTests : IDisposable
     private static EnrichmentConfigurationSnapshot Snapshot(VocabularyWebApplicationFactory factory) => factory.Services.GetRequiredService<EnrichmentRuntimeConfiguration>().Current;
 
     [Fact]
+    public async Task NewApiSettingsRequireExplicitCredentialsAndSurviveRestart()
+    {
+        var store = new PersistentConfigurationFileStore(_root);
+        var config = new ConfigurationBuilder().SetBasePath(_root).AddJsonFile("data/appsettings.json", optional: true).Build();
+        using var lifetime = config as IDisposable;
+        var runtime = new EnrichmentRuntimeConfiguration(config, store);
+        var coordinator = new PersistentConfigurationCoordinator(config, store);
+        async Task<ConfigurationSaveStatus> Save(JsonElement patch)
+        {
+            var changes = new Dictionary<string, JsonNode?>();
+            Assert.True(EnrichmentSettingsEndpoints.ReadChanges(patch, "", changes, []));
+            return (await coordinator.SaveAsync((await coordinator.ReadAsync(Ct)).Revision, changes, runtime.PrepareAsync, Ct)).Status;
+        }
+        var original = JsonSerializer.SerializeToElement(new
+        {
+            enrichment = new
+            {
+                tts = new
+                {
+                    endpoint = "https://api.minimax.io/v1",
+                    apiKey = new { action = "replace", value = Secret }
+                }
+            }
+        });
+        Assert.Equal(ConfigurationSaveStatus.Success, await Save(original));
+        const string relay = "MiniMaxViaNewAPI";
+        const string endpoint = "https://relay.example.test/v1";
+        var unsafeChange = JsonSerializer.SerializeToElement(new { enrichment = new { tts = new { adapter = relay, endpoint } } });
+        Assert.Equal(ConfigurationSaveStatus.InvalidCandidate, await Save(unsafeChange));
+        Assert.Equal("MiniMaxNative", runtime.Current.Enrichment.Provider);
+        var apiKey = new { action = "replace", value = "synthetic-relay-only" };
+        var patch = JsonSerializer.SerializeToElement(new
+        {
+            enrichment = new
+            {
+                tts = new { adapter = relay, endpoint, apiKey },
+                text = new { provider = relay, endpoint, apiKey, model = "MiniMax-M4" }
+            },
+            tasks = new { preparation = new { model = "MiniMax-M3.1-Flash" } }
+        });
+        Assert.Equal(ConfigurationSaveStatus.Success, await Save(patch));
+        config.Reload();
+        var restarted = new EnrichmentRuntimeConfiguration(config, store).Current;
+        Assert.Equal(relay, restarted.Enrichment.Provider);
+        Assert.Equal(relay, restarted.Enrichment.Text.Provider);
+        Assert.Equal(runtime.Current.TextVersion, restarted.TextVersion);
+        Assert.Equal(runtime.Current.UkTtsVersion, restarted.UkTtsVersion);
+        var flash = JsonNode.Parse(EnrichmentTextRequest.Body(restarted.Enrichment.Text, "fixture", "{}", 300))!;
+        Assert.Equal("low", flash["reasoning_effort"]!.GetValue<string>());
+        Assert.Equal(4096, flash["max_completion_tokens"]!.GetValue<int>());
+        var m4 = JsonNode.Parse(EnrichmentTextRequest.Body(restarted.Enrichment.Expansion, "fixture", "{}", 6144))!;
+        Assert.Null(m4["reasoning_effort"]);
+        Assert.Null(m4["max_completion_tokens"]);
+        var response = EnrichmentSettingsEndpoints.Body(await coordinator.ReadAsync(Ct), restarted);
+        Assert.Equal(relay, response["enrichment"]!["tts"]!["adapter"]!.GetValue<string>());
+        Assert.DoesNotContain(apiKey.value, response.ToJsonString());
+        var legacyOverride = new ConfigurationBuilder().SetBasePath(_root).AddJsonFile("data/appsettings.json")
+            .AddCommandLine(["--Enrichment:Tts:Provider=MiniMaxNative"]).Build();
+        using var overrideLifetime = legacyOverride as IDisposable;
+        Assert.Equal(relay, new EnrichmentRuntimeConfiguration(legacyOverride, store).Current.Enrichment.Provider);
+    }
+
+    [Theory]
+    [InlineData("http://relay.example.test/v1")]
+    [InlineData("http://169.254.169.254/v1")]
+    [InlineData("https://relay.example.test/v1?token=fixture")]
+    [InlineData("https://relay.example.test/v2")]
+    public void NewApiInvalidEndpointRejectedBeforeDispatch(string endpoint)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Models:Speech:Provider"] = "MiniMaxViaNewAPI",
+            ["Models:Speech:Endpoint"] = endpoint
+        }).Build();
+        using var lifetime = config as IDisposable;
+        Assert.Throws<InvalidOperationException>(() => new EnrichmentRuntimeConfiguration(config, new PersistentConfigurationFileStore(_root)));
+    }
+
+    [Fact]
     public async Task ExpansionDefaultsOffAndItsLiveSwitchSurvivesRestart()
     {
         var store = new PersistentConfigurationFileStore(_root);

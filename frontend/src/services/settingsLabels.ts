@@ -138,16 +138,18 @@ export const settingLabels: Record<string, FieldLabel> = {
   'MeaningSubmissions:Ai:AutoReviewEnabled': { label: '启用 AI 自动审核投稿', description: '默认关闭。审核建议使用「推理模型」里的模型连接。' },
 
   // The reasoning model
+  'Models:Reasoning:Provider': { label: '推理接入方式', description: '通过 New API 调用 MiniMax 时保留 M3.1 Flash 的推理参数。切换渠道或中转地址时请替换或清空密钥。' },
   'Models:Reasoning:Endpoint': { label: '推理服务地址', description: '填写地址、模型和密钥后，审核建议、词条补全、词汇扩展和发音规划随之可用，无需另外开启。照片识别和审核建议可以使用不要求密钥的地址。' },
   'Models:Reasoning:Model': { label: '默认推理模型', description: '各功能的模型留空时使用此值。拍照识词需要支持图片输入的模型。' },
   'Models:Reasoning:ApiKey': { label: '推理 API Key', description: '后台补齐和扩展必须提供密钥。' },
   'Models:Reasoning:TimeoutSeconds': { label: '推理请求超时', unit: '秒' },
 
   // Speech generation
-  'Models:Speech:Endpoint': { label: '语音服务地址', description: '服务地址需包含 API 版本，例如 https://api.minimax.io/v1；服务器根据地址识别语音协议。' },
+  'Models:Speech:Provider': { label: '语音接入方式', description: '直连时按官方地址识别协议。通过 New API 使用 MiniMax 时请替换主密钥并清空额外密钥，中转站负责上游切换。' },
+  'Models:Speech:Endpoint': { label: '语音服务地址', description: '服务地址需包含 API 版本，例如 https://api.minimax.io/v1。' },
   'Models:Speech:Model': { label: '语音模型' },
   'Models:Speech:ApiKey': { label: '语音 API Key' },
-  'Models:Speech:AdditionalApiKeys': { label: '额外语音订阅密钥', description: '填写同一语音服务的其他订阅密钥，多个密钥用英文逗号分隔。每个订阅独立限流。' },
+  'Models:Speech:AdditionalApiKeys': { label: '额外语音订阅密钥', description: '填写同一语音服务的其他订阅密钥，多个密钥用英文逗号分隔。每个订阅独立限流。通过 New API 时不使用这些密钥。' },
   'Models:Speech:TimeoutSeconds': { label: '语音请求超时', unit: '秒' },
   'Models:Speech:Uk:Voice': { label: '英式音色', description: '填写提供方支持的音色 ID；留空则英式一侧等待，不影响美式。' },
   'Models:Speech:Uk:Style': { label: '英式风格描述', description: '只有支持指令的 OpenAI 模型会使用。', multiline: true },
@@ -302,9 +304,12 @@ const optionLabels: Record<string, Record<string, string>> = {
 const emotionLabels: Record<string, string> = { '': '自动', calm: '平静', happy: '开心', sad: '悲伤', angry: '生气', fearful: '害怕', disgusted: '厌恶', surprised: '惊讶' }
 
 export function optionLabel(field: SettingField, option: string): string {
+  if (field.key === 'Models:Speech:Provider' || field.key === 'Models:Reasoning:Provider') {
+    return option === 'Auto' ? '自动识别（默认）' : option === 'MiniMaxViaNewAPI' ? 'MiniMax 经 New API' : option
+  }
   if (field.key.startsWith('Models:Tasks:') && field.key.endsWith(':Effort')) {
     if (option === 'auto') return ['preparation', 'expansion'].includes(field.section)
-      ? '沿用原策略（官方 MiniMax 的 M3.1 Flash 使用 low，其余使用服务商默认）'
+      ? '沿用原策略（MiniMax 直连或经 New API 的 M3.1 Flash 使用 low，其余使用服务商默认）'
       : '沿用原策略（服务商默认）'
     if (option === 'provider') return '服务商默认（省略档位参数）'
     return option

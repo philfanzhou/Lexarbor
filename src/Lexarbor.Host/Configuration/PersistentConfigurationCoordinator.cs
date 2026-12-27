@@ -568,13 +568,19 @@ public sealed class PersistentConfigurationCoordinator
     private JsonObject CleanConfigurationForDisk(JsonObject current)
     {
         var disk = (JsonObject)current.DeepClone();
-        foreach (var key in new[] { "Enrichment:FieldsEnabled", "Enrichment:AudioEnabled", "Enrichment:Tts:Provider", "Models:Speech:Provider",
+        foreach (var key in new[] { "Enrichment:FieldsEnabled", "Enrichment:AudioEnabled",
                      "VocabularyPhotoImport:Enabled", "VocabularyPhotoImport:BaseUrl", "VocabularyPhotoImport:ApiKey",
                      "VocabularyPhotoImport:RecognitionBudgetSeconds", "VocabularyPhotoImport:MaxResponseBytes",
                      "AdminAuthentication:Oidc", "AdminAuthentication:Gateway", "AdminAuthentication:CookieName", "AdminAuthentication:CookieSecure",
                      "Audio:MaxTextbookUploadBytes", "Audio:MaxTextbookDurationSeconds",
                      "Telemetry:Otlp:Traces:AllowInsecureLoopbackForTesting", "Telemetry:Otlp:Metrics:AllowInsecureLoopbackForTesting" })
             while (RemoveField(disk, key, out _, includeDescendants: true)) { }
+
+        // Drop obsolete direct-provider names on upgrade, preserving an explicit relay selection.
+        foreach (var section in new[] { ModelConfigurationPaths.OldSpeech, ModelConfigurationPaths.SpeechKey })
+            if (RemoveField(disk, section + ":Provider", out var provider)
+                && provider?.GetValue<string>() is "Auto" or Integration.SpeechProviderCapabilities.NewApi)
+                Write(disk, section + ":Provider", provider, keepNull: true);
 
         Normalize(ModelConfigurationPaths.OldText, ModelConfigurationPaths.ReasoningKey, _modelPaths.Reasoning,
             [ModelConfigurationPaths.OldText, ModelConfigurationPaths.OldReview]);

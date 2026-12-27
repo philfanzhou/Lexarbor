@@ -54,12 +54,7 @@ public sealed class PronunciationSpeechClient(IHttpClientFactory clients, Enrich
         var voice = plan.Input.Locale == AudioLocale.EnGb ? enrichment.Uk : enrichment.Us;
         if (!SpeechProviderCapabilities.ValidVoice(voice)) return Failure(PronunciationSpeechOutcome.Rejected, "parameters_rejected");
         var native = enrichment.Provider == "MiniMaxNative";
-        var body = enrichment.Provider switch
-        {
-            "MiniMaxNative" => MiniMaxSpeechAdapter.Request(plan, settings, voice),
-            "OpenAICompatible" => OpenAiCompatibleSpeechAdapter.Request(plan, settings, voice),
-            _ => null
-        };
+        var body = SpeechProviderCapabilities.Request(plan, enrichment, voice);
         if (body == null) return Failure(PronunciationSpeechOutcome.Rejected, "capability_unsupported");
         if (body.Length > 65536) return Failure(PronunciationSpeechOutcome.InvalidPlan, "request_too_large");
         using var message = new HttpRequestMessage(HttpMethod.Post, settings.Endpoint.TrimEnd('/') + (native ? "/t2a_v2" : "/audio/speech"));

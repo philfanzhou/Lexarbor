@@ -554,9 +554,9 @@ Every field displays its actual value, source and deployment override reason. A
 failed or invalid read is unknown. Missing one locale can be saved without blocking the
 other; voice and speed are never filled on the user's behalf. Durable
 `configurationReady` does not prove supplier availability or generation completion.
-The Speech generation page reads the speech protocol from the service address, as the
-server does, shows only the controls that protocol uses, names an address that is
-neither official base, and has an expandable explanation of supported protocols,
+Reasoning and speech each offer automatic selection or [MiniMax through New API](../development/Configuration.md#minimax-through-new-api).
+The Speech generation page uses the draft adapter and address to show the matching
+controls, warns about unsupported addresses and explains supported protocols,
 models, and speeds. See the [speech matrix](../api/Audio.md#speech-adapters).
 Only explicitly supported endpoint/model combinations can express the required IPA
 or instructions. Unsupported combinations stop safely. Storage accepts speed

@@ -372,7 +372,7 @@ internal static class ConfigurationCatalog
                 EnrichmentFieldKind.Boolean => ConfigurationValueKind.Boolean,
                 EnrichmentFieldKind.Integer => ConfigurationValueKind.Integer,
                 EnrichmentFieldKind.Speed or EnrichmentFieldKind.Decimal => ConfigurationValueKind.Number,
-                EnrichmentFieldKind.TaskEffort or EnrichmentFieldKind.Emotion => ConfigurationValueKind.Select,
+                EnrichmentFieldKind.Provider or EnrichmentFieldKind.TaskEffort or EnrichmentFieldKind.Emotion => ConfigurationValueKind.Select,
                 EnrichmentFieldKind.String when field.Name.EndsWith("endpoint", StringComparison.Ordinal) => ConfigurationValueKind.Url,
                 _ => field.Secret ? ConfigurationValueKind.Secret : ConfigurationValueKind.Text
             };
@@ -394,7 +394,8 @@ internal static class ConfigurationCatalog
                 // Only a number has bounds; the module's other kinds carry a placeholder zero.
                 Minimum = bounded ? field.Minimum : null,
                 Maximum = bounded ? field.Maximum : null,
-                Options = field.Kind == EnrichmentFieldKind.TaskEffort ? EnrichmentConfigurationFields.Efforts : field.Kind == EnrichmentFieldKind.Emotion ? ["", "calm", "happy", "sad", "angry", "fearful", "disgusted", "surprised"] : null,
+                Options = field.Kind == EnrichmentFieldKind.Provider ? EnrichmentConfigurationFields.Providers
+                    : field.Kind == EnrichmentFieldKind.TaskEffort ? EnrichmentConfigurationFields.Efforts : field.Kind == EnrichmentFieldKind.Emotion ? ["", "calm", "happy", "sad", "angry", "fearful", "disgusted", "surprised"] : null,
                 Nullable = field.Kind == EnrichmentFieldKind.Speed,
                 Module = "enrichment",
                 Wire = field.Name,
@@ -443,6 +444,8 @@ internal static class ConfigurationCatalog
         {
             ["enrichment.expansionEnabled"] = "Enable vocabulary expansion",
             ["reviewAssistant.autoReviewEnabled"] = "Automatic submission review",
+            ["enrichment.text.provider"] = "Reasoning provider",
+            ["enrichment.tts.adapter"] = "Speech adapter",
             ["enrichment.text.endpoint"] = "Reasoning service endpoint",
             ["enrichment.text.model"] = "Reasoning model",
             ["enrichment.text.apiKey"] = "Reasoning API key",

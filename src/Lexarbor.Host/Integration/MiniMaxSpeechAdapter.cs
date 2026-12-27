@@ -9,29 +9,51 @@ internal static class MiniMaxSpeechAdapter
 {
     public static byte[]? Request(PreparedPronunciation plan, EnrichmentClientSettings settings, EnrichmentVoiceSettings voice)
     {
-        if (!SpeechProviderCapabilities.OfficialMiniMax(settings.Endpoint) || !SpeechProviderCapabilities.MiniMax(settings.Model) || voice.Speed is not (>= 0.5m and <= 2m)
+        var relay = settings.Provider == SpeechProviderCapabilities.NewApi;
+        if (!(relay ? SpeechProviderCapabilities.NewApiBase(settings.Endpoint) : SpeechProviderCapabilities.OfficialMiniMax(settings.Endpoint))
+            || !SpeechProviderCapabilities.MiniMax(settings.Model) || voice.Speed is not (>= 0.5m and <= 2m)
             || plan.Content.SpokenText.IndexOfAny(['/', '(', ')', '<', '>', '[', ']']) >= 0) return null;
         var ipa = SpeechProviderCapabilities.NativeIpa(plan);
         if (ipa == null) return null;
         var spoken = PronunciationText.Normalize(plan.Content.SpokenText);
-        return JsonSerializer.SerializeToUtf8Bytes(new
+        var voiceSetting = new
+        {
+            voice_id = voice.Voice,
+            speed = voice.Speed,
+            pitch = voice.Pitch,
+            vol = voice.Volume,
+            emotion = voice.Emotion.Length == 0 ? null : voice.Emotion
+        };
+        var pronunciation = new { tone = new[] { spoken + "/(" + ipa + ")" } };
+        var audio = new { format = "mp3", sample_rate = 32000, bitrate = 128000, channel = 1 };
+        // New API merges metadata into its native MiniMax request, then decodes the hex response itself.
+        object body = relay ? new
+        {
+            model = settings.Model,
+            input = spoken,
+            voice = voice.Voice,
+            speed = voice.Speed,
+            response_format = "mp3",
+            metadata = new
+            {
+                output_format = "hex",
+                language_boost = "English",
+                voice_setting = voiceSetting,
+                pronunciation_dict = pronunciation,
+                audio_setting = audio
+            }
+        } : new
         {
             model = settings.Model,
             text = spoken,
             stream = false,
             output_format = "hex",
             language_boost = "English",
-            voice_setting = new
-            {
-                voice_id = voice.Voice,
-                speed = voice.Speed,
-                pitch = voice.Pitch,
-                vol = voice.Volume,
-                emotion = voice.Emotion.Length == 0 ? null : voice.Emotion
-            },
-            pronunciation_dict = new { tone = new[] { spoken + "/(" + ipa + ")" } },
-            audio_setting = new { format = "mp3", sample_rate = 32000, bitrate = 128000, channel = 1 }
-        }, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
+            voice_setting = voiceSetting,
+            pronunciation_dict = pronunciation,
+            audio_setting = audio
+        };
+        return JsonSerializer.SerializeToUtf8Bytes(body, new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
     }
 
     public static PronunciationSpeechResult Decode(byte[] bytes, TimeSpan? retry)

@@ -7,22 +7,39 @@ namespace Lexarbor.Host.Integration;
 
 internal static class SpeechProviderCapabilities
 {
+    internal const string NewApi = "MiniMaxViaNewAPI";
+    public static bool UsesIpa(string provider) => provider is "MiniMaxNative" or NewApi;
+
+    public static bool NewApiBase(string endpoint)
+    {
+        if (!Uri.TryCreate(endpoint, UriKind.Absolute, out var uri) || uri.UserInfo.Length != 0
+            || uri.Query.Length != 0 || uri.Fragment.Length != 0 || uri.AbsolutePath.TrimEnd('/') != "/v1"
+            || endpoint.Any(char.IsControl) || uri.Port == 0) return false;
+        if (uri.Scheme == "https") return true;
+        // Permit a host-local bridge without making arbitrary HTTP origins eligible for bearer credentials.
+        return uri.Scheme == "http" && System.Net.IPAddress.TryParse(uri.Host, out var address)
+            && address.GetAddressBytes() is [10, _, _, _] or [172, >= 16 and <= 31, _, _] or [192, 168, _, _] or [127, _, _, _];
+    }
+
+    public static byte[]? Request(PreparedPronunciation plan, EnrichmentSettings settings, EnrichmentVoiceSettings voice)
+        => settings.Provider switch
+        {
+            "MiniMaxNative" or NewApi => MiniMaxSpeechAdapter.Request(plan, settings.Tts, voice),
+            "OpenAICompatible" => OpenAiCompatibleSpeechAdapter.Request(plan, settings.Tts, voice),
+            _ => null
+        };
+
     public static string? PreparationError(PreparedPronunciation plan, EnrichmentConfigurationSnapshot snapshot)
     {
         if (!snapshot.Enrichment.AudioEnabled || !snapshot.HasTtsConfiguration(plan.Input.Locale == AudioLocale.EnGb ? "uk" : "us")) return null;
         var settings = snapshot.Enrichment.Tts;
-        if (snapshot.Enrichment.Provider == "MiniMaxNative" && (!OfficialMiniMax(settings.Endpoint) || !MiniMax(settings.Model))
+        if (UsesIpa(snapshot.Enrichment.Provider) && !MiniMax(settings.Model)
             || snapshot.Enrichment.Provider == "OpenAICompatible" && (!OfficialOpenAi(settings.Endpoint) || !OpenAiText(settings.Model)))
             return "capability_unsupported";
-        if (snapshot.Enrichment.Provider == "MiniMaxNative" && plan.Content.SpokenText.IndexOfAny(['/', '(', ')', '<', '>', '[', ']']) >= 0)
+        if (UsesIpa(snapshot.Enrichment.Provider) && plan.Content.SpokenText.IndexOfAny(['/', '(', ')', '<', '>', '[', ']']) >= 0)
             return "template_unexpanded";
         var voice = plan.Input.Locale == AudioLocale.EnGb ? snapshot.Enrichment.Uk : snapshot.Enrichment.Us;
-        var body = snapshot.Enrichment.Provider switch
-        {
-            "MiniMaxNative" => MiniMaxSpeechAdapter.Request(plan, snapshot.Enrichment.Tts, voice),
-            "OpenAICompatible" => OpenAiCompatibleSpeechAdapter.Request(plan, snapshot.Enrichment.Tts, voice),
-            _ => null
-        };
+        var body = Request(plan, snapshot.Enrichment, voice);
         return body == null ? "pronunciation_control_unsupported" : null;
     }
     // Deliberate allowlist, not a claim that arbitrary compatible servers or
@@ -30,7 +47,8 @@ internal static class SpeechProviderCapabilities
     public static bool OpenAiInstructions(string model) => model is "gpt-4o-mini-tts" or "gpt-4o-mini-tts-2025-12-15";
     public static bool OpenAiText(string model) => OpenAiInstructions(model) || model is "tts-1" or "tts-1-hd";
     public static bool MiniMax(string model) => model is "speech-2.8-hd" or "speech-2.8-turbo";
-    public static string ProviderFor(string endpoint) => OfficialOpenAi(endpoint) ? "OpenAICompatible"
+    public static string ProviderFor(string endpoint, string provider) => provider == NewApi ? NewApi
+        : OfficialOpenAi(endpoint) ? "OpenAICompatible"
         : endpoint.Length == 0 || OfficialMiniMax(endpoint) ? "MiniMaxNative" : "Unsupported";
 
     public static bool OfficialOpenAi(string endpoint) => OfficialBase(endpoint, "api.openai.com");

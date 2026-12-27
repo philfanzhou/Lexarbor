@@ -1681,7 +1681,8 @@ No new configuration keys, database tables, migrations or storage paths are intr
 
 The scheduler sends successful plans through the registered speech adapters only
 when model configuration and dependencies allow execution. Configure `https://api.minimax.io/v1` or `https://api.minimax.cn/v1`, or the explicitly
-supported official OpenAI base `https://api.openai.com/v1`, plus each locale's voice
+supported official OpenAI base `https://api.openai.com/v1`, or opt into
+[MiniMax through New API](Configuration.md#minimax-through-new-api). Set each locale's voice
 and speed. See the [speech support matrix](../api/Audio.md#speech-adapters) before
 choosing a model: MiniMax uses complete-target IPA controls and accepts speed 0.5–2;
 OpenAI instruction support is model-specific, and unknown compatible endpoints stop
@@ -2254,7 +2255,8 @@ required.
 The admin reasoning settings support live per-task model and effort overrides for field and pronunciation preparation, vocabulary expansion, automatic submission review, manual review advice, and photo recognition. An empty task model inherits the shared model. All five use the shared endpoint, credentials and timeout. The default effort (`auto`) retains the following behavior. Select `provider` to omit the effort parameter or select an explicit effort supported by the chosen model. New requests use saved settings immediately.
 
 For the exact `MiniMax-M3.1-Flash` model on the official `api.minimax.io` or
-`api.minimax.cn` `/v1` endpoint, enrichment requests explicitly use
+`api.minimax.cn` `/v1` endpoint, or with `Models:Reasoning:Provider=MiniMaxViaNewAPI`,
+enrichment requests explicitly use
 `reasoning_effort=low` and a `max_completion_tokens` budget of 4096–8192 according
 to workload size. MiniMax otherwise defaults this model to maximum reasoning;
 reasoning tokens also consume the output budget. The model-specific parameters

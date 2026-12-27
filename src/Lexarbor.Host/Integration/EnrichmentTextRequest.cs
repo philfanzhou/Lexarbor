@@ -21,7 +21,8 @@ internal static class EnrichmentTextRequest
                 new JsonObject { ["role"] = "user", ["content"] = proposal })
         };
         var effort = settings.Effort;
-        if (enrichment && settings.Model == "MiniMax-M3.1-Flash" && SpeechProviderCapabilities.OfficialMiniMax(settings.Endpoint))
+        if (enrichment && settings.Model == "MiniMax-M3.1-Flash" && (SpeechProviderCapabilities.OfficialMiniMax(settings.Endpoint)
+            || settings.Provider == SpeechProviderCapabilities.NewApi && SpeechProviderCapabilities.NewApiBase(settings.Endpoint)))
         {
             // Official Chat Completions counts reasoning in this budget and
             // otherwise defaults this model to maximum reasoning effort.

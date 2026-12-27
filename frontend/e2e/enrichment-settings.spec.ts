@@ -695,6 +695,18 @@ test('the address decides which speech controls show, each keeps its drafts, and
   // Neither official base: said here, and generation would stop safely on the server.
   await address.fill('https://speech.example.test/v1')
   await expect(unsupported).toBeVisible()
+  await control(page, '语音接入方式').selectOption('MiniMaxViaNewAPI')
+  await expect(unsupported).toHaveCount(0)
+  await expect(control(page, '英式情绪')).toHaveValue('calm')
+  await expect(control(page, '英式风格描述')).toHaveCount(0)
+  await address.fill('http://relay.example.test/v1')
+  await expect(page.getByText('New API 地址须以', { exact: false })).toBeVisible()
+  await address.fill('http://172.18.0.1:3001/v1')
+  await expect(page.getByText('New API 地址须以', { exact: false })).toHaveCount(0)
+  await page.getByRole('button', { name: '生成 UK 试听', exact: true }).click()
+  await expect(page.getByLabel('UK 试听播放器')).toBeVisible()
+  expect(previews[1]).toMatchObject({ locale: 'uk', tts: { adapter: 'MiniMaxViaNewAPI', uk: { emotion: 'calm' } } })
+  await control(page, '语音接入方式').selectOption('Auto')
   // Changing the address back and forth keeps what was typed for each protocol.
   await address.fill('')
   await expect(unsupported).toHaveCount(0)

@@ -364,7 +364,7 @@ Dictionary keys use dotted names, such as `enrichment.text.model`; each entry ha
 }
 ```
 
-Each of `tasks.preparation`, `tasks.expansion`, `tasks.automaticReview`, `tasks.manualReview` and `tasks.photo` accepts a `model` string (up to 200 characters, empty to inherit) and an `effort` choice. All five share the reasoning endpoint, key and timeout. For example, PUT `{"tasks":{"preparation":{"effort":"medium"}}}` with the current revision to change field completion and pronunciation planning. Other tasks keep their settings. The initial `auto` policy selects `low` for completion and expansion on official MiniMax M3.1 Flash and otherwise omits the parameter. Select `provider` to omit it explicitly, or `low`, `medium`, `high`, `xhigh` or `max` to send that value. Explicit choices require support from the target model. Saved changes apply to subsequent requests and survive restart. Local format validation has no model setting.
+Each of `tasks.preparation`, `tasks.expansion`, `tasks.automaticReview`, `tasks.manualReview` and `tasks.photo` accepts a `model` string (up to 200 characters, empty to inherit) and an `effort` choice. All five share the reasoning endpoint, key and timeout. For example, PUT `{"tasks":{"preparation":{"effort":"medium"}}}` with the current revision to change field completion and pronunciation planning. Other tasks keep their settings. The initial `auto` policy selects `low` for completion and expansion on MiniMax M3.1 Flash via official endpoints or explicitly configured New API and otherwise omits the parameter. Select `provider` to omit it explicitly, or `low`, `medium`, `high`, `xhigh` or `max` to send that value. Explicit choices require support from the target model. Saved changes apply to subsequent requests and survive restart. Local format validation has no model setting.
 
 The two model connections are `enrichment.text` (vision-capable reasoning for photo import, review and enrichment) and `enrichment.tts` (speech generation). Both accept `endpoint`, `model`, credential `apiKey` and `timeoutSeconds` (1–300, default 120). The former `reviewAssistant` connection fields are API aliases for the shared reasoning connection. Older clients may send both names when their updates agree. Conflicting values return 400. The automatic-review switch remains separate and defaults to false. A configured text endpoint, model and API key automatically
 activate missing IPA/POS completion. To enable [vocabulary expansion](VocabularyExpansion.md), PUT `{"enrichment":{"expansionEnabled":true}}` to `/admin/enrichment/settings` with the current revision. This live setting defaults to false.
@@ -381,7 +381,7 @@ pronunciation capabilities. Saving configuration never directly calls a supplier
 published model configuration and discovers work automatically; no
 manual range selection or start action is required. Missing configuration waits.
 
-The speech endpoint determines the adapter. The legacy provider field in the HTTP response describes the resolved protocol. Legacy PUT values do not select a protocol. Supported adapters are `MiniMaxNative` (default model `speech-2.8-hd`) and `OpenAICompatible`. A protocol/provider name does not promise support for arbitrary
+`enrichment.text.provider` and `enrichment.tts.adapter` independently accept `Auto` (default) or `MiniMaxViaNewAPI`. They map to `Models:Reasoning:Provider` and `Models:Speech:Provider`. Preview drafts use `tts.adapter`. The legacy `enrichment.tts.provider` response reports the resolved protocol and remains informational on PUT. In automatic mode the official endpoint selects `MiniMaxNative` or `OpenAICompatible`. Other speech endpoints require the explicit relay setting. See [relay configuration and credential changes](../development/Configuration.md#minimax-through-new-api). A protocol/provider name does not promise support for arbitrary
 models, voices or pronunciation instructions. There is no bypass-preparation or
 ignore-pronunciation switch. Unsupported combinations must stop safely in the
 provider adapter rather than send an unconstrained request.
@@ -462,8 +462,8 @@ can be saved without blocking the other. `configurationReady` means durable vers
 metadata exists, not supplier availability or completed generation. The speech page
 names the implemented speech combinations and links the
 [support matrix](Audio.md#speech-adapters); it performs no supplier discovery or
-browser-side supplier call. The page reads the speech protocol from the service
-address, as the server does, and shows only the controls that protocol uses. Explicit
+browser-side supplier call. The page uses the selected adapter and service
+address and shows only the controls that protocol uses. Explicit
 draft previews call the server-side speech adapter as described below.
 
 Each page submits its changed editable values and explicit credential actions.
@@ -576,4 +576,4 @@ that configuration repair resumes pending work automatically. Enabling authorize
 AI decisions without confirmation and carries the risk of incorrect shared
 catalog entries. See [the automatic review contract](MeaningSubmissions.md#automatic-review-default-off).
 
-The speech group accepts additional subscriptions for the same endpoint in the write-only secret `Models:Speech:AdditionalApiKeys`. Enter comma-separated keys alongside the primary speech key. Background jobs share the configured voices and total worker concurrency. Each distinct subscription has its own admission, backoff and recovery probes. Editing the extra keys takes effect for new requests and preserves existing audio and pronunciation plans. Speech preview uses the primary key.
+The speech group accepts additional subscriptions for the same endpoint in the write-only secret `Models:Speech:AdditionalApiKeys`. Enter comma-separated keys alongside the primary speech key. Background jobs share the configured voices and total worker concurrency. Each distinct subscription has its own admission, backoff and recovery probes. Editing the extra keys takes effect for new requests and preserves existing audio and pronunciation plans. Speech preview uses the primary key. In New API mode background requests also use only the primary key.

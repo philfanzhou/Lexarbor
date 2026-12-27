@@ -7,12 +7,13 @@ using Lexarbor.Host.Integration;
 
 namespace Lexarbor.Host.Configuration;
 
-internal enum EnrichmentFieldKind { String, Boolean, Integer, Speed, Decimal, Style, Emotion, TaskModel, TaskEffort }
+internal enum EnrichmentFieldKind { String, Boolean, Integer, Speed, Decimal, Style, Emotion, TaskModel, TaskEffort, Provider }
 internal sealed record EnrichmentConfigurationField(string Name, string Key, EnrichmentFieldKind Kind,
     object? Default, decimal Minimum = 0, decimal Maximum = 0, bool Secret = false)
 {
     public bool Valid(JsonNode? value) => Kind switch
     {
+        EnrichmentFieldKind.Provider => value is JsonValue provider && provider.TryGetValue<string>(out var adapter) && EnrichmentConfigurationFields.Providers.Contains(adapter, StringComparer.Ordinal),
         EnrichmentFieldKind.TaskEffort => value is JsonValue effort && effort.TryGetValue<string>(out var mode) && EnrichmentConfigurationFields.Efforts.Contains(mode, StringComparer.Ordinal),
         EnrichmentFieldKind.TaskModel => value is JsonValue model && model.TryGetValue<string>(out var name) && name.Length <= 200 && !name.Any(char.IsControl),
         EnrichmentFieldKind.Decimal => value is JsonValue number && number.TryGetValue<decimal>(out var d) && d >= Minimum && d <= Maximum,
@@ -27,6 +28,7 @@ internal sealed record EnrichmentConfigurationField(string Name, string Key, Enr
 
 internal static class EnrichmentConfigurationFields
 {
+    internal static readonly string[] Providers = ["Auto", SpeechProviderCapabilities.NewApi];
     internal static readonly string[] Efforts = ["auto", "provider", "low", "medium", "high", "xhigh", "max"];
     public static readonly IReadOnlyList<EnrichmentConfigurationField> All = Build();
     public static EnrichmentConfigurationField? Find(string key) => All.FirstOrDefault(f => f.Key.Equals(key, StringComparison.OrdinalIgnoreCase));
@@ -44,6 +46,7 @@ internal static class EnrichmentConfigurationFields
         }
         Add("reviewAssistant.autoReviewEnabled", OpenAiCompatibleReviewAssistant.Section + ":AutoReviewEnabled", EnrichmentFieldKind.Boolean, false);
         Add("enrichment.expansionEnabled", "Enrichment:ExpansionEnabled", EnrichmentFieldKind.Boolean, false);
+        Add("enrichment.text.provider", "Enrichment:Text:Provider", EnrichmentFieldKind.Provider, "Auto");
         Client("enrichment.text", "Enrichment:Text");
         foreach (var task in new[] { "Preparation", "Expansion", "AutomaticReview", "ManualReview", "Photo" })
         {
@@ -51,6 +54,7 @@ internal static class EnrichmentConfigurationFields
             Add(prefix + ".model", $"Models:Tasks:{task}:Model", EnrichmentFieldKind.TaskModel, "");
             Add(prefix + ".effort", $"Models:Tasks:{task}:Effort", EnrichmentFieldKind.TaskEffort, "auto");
         }
+        Add("enrichment.tts.adapter", "Enrichment:Tts:Provider", EnrichmentFieldKind.Provider, "Auto");
         Add("enrichment.tts.endpoint", "Enrichment:Tts:Endpoint", EnrichmentFieldKind.String, "");
         Add("enrichment.tts.model", "Enrichment:Tts:Model", EnrichmentFieldKind.String, "speech-2.8-hd");
         Add("enrichment.tts.apiKey", "Enrichment:Tts:ApiKey", EnrichmentFieldKind.String, "", secret: true);
@@ -96,7 +100,9 @@ internal static class EnrichmentConfigurationFields
                 EnrichmentFieldKind.Integer when int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var integer) => JsonValue.Create(integer),
                 EnrichmentFieldKind.Speed when string.IsNullOrEmpty(text) => null,
                 EnrichmentFieldKind.Speed or EnrichmentFieldKind.Decimal when decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var speed) => JsonValue.Create(decimal.Parse(speed.ToString("G29", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture)),
-                EnrichmentFieldKind.String or EnrichmentFieldKind.Style or EnrichmentFieldKind.Emotion or EnrichmentFieldKind.TaskModel or EnrichmentFieldKind.TaskEffort => JsonValue.Create(field.Secret ? text : text.Trim()),
+                // Previously the speech provider was only a derived display value.
+                EnrichmentFieldKind.Provider when text is "MiniMaxNative" or "OpenAICompatible" => JsonValue.Create("Auto"),
+                EnrichmentFieldKind.Provider or EnrichmentFieldKind.String or EnrichmentFieldKind.Style or EnrichmentFieldKind.Emotion or EnrichmentFieldKind.TaskModel or EnrichmentFieldKind.TaskEffort => JsonValue.Create(field.Secret ? text : text.Trim()),
                 _ => throw new InvalidOperationException("Invalid enrichment settings.")
             };
             if (!field.Valid(value)) throw new InvalidOperationException("Invalid enrichment settings.");
@@ -106,6 +112,11 @@ internal static class EnrichmentConfigurationFields
                 throw new InvalidOperationException("Invalid enrichment settings.");
             fields.Add(field.Key, value);
         }
+        foreach (var section in new[] { "Enrichment:Text", "Enrichment:Tts" })
+            if (fields[section + ":Provider"]!.GetValue<string>() == SpeechProviderCapabilities.NewApi
+                && fields[section + ":Endpoint"]!.GetValue<string>() is { Length: > 0 } address
+                && !SpeechProviderCapabilities.NewApiBase(address))
+                throw new InvalidOperationException("Invalid New API endpoint.");
         if (fields["Enrichment:MaxServicePauseSeconds"]!.GetValue<int>() < fields["Enrichment:ServicePauseSeconds"]!.GetValue<int>()
             || fields["Enrichment:ThrottleMaxSeconds"]!.GetValue<int>() < fields["Enrichment:ThrottleInitialSeconds"]!.GetValue<int>())
             throw new InvalidOperationException("Invalid enrichment settings.");
@@ -114,14 +125,20 @@ internal static class EnrichmentConfigurationFields
 }
 
 /// <summary>Immutable operation input. It is server-only and must never be serialized or logged.</summary>
-public sealed class EnrichmentClientSettings(string endpoint, string model, string apiKey, int timeoutSeconds, string effort = "auto")
+public sealed class EnrichmentClientSettings(string endpoint, string model, string apiKey, int timeoutSeconds, string effort = "auto", string provider = "Auto")
 {
     internal const int DefaultTimeoutSeconds = 120;
     public string Endpoint { get; } = endpoint;
     public string Model { get; } = model;
     public string ApiKey { get; } = apiKey;
     public string Effort { get; } = effort;
+    public string Provider { get; } = provider;
     public int TimeoutSeconds { get; } = timeoutSeconds;
+    internal bool ReusesKeyAcrossRelayChange(EnrichmentClientSettings previous)
+        => (Provider == SpeechProviderCapabilities.NewApi || previous.Provider == SpeechProviderCapabilities.NewApi)
+            && (Provider != previous.Provider || Endpoint.TrimEnd('/') != previous.Endpoint.TrimEnd('/'))
+            && !string.IsNullOrWhiteSpace(ApiKey) && ApiKey == previous.ApiKey;
+
     public bool HasModel => Endpoint.Length > 0 && Model.Length > 0;
     public bool Configured => HasModel && !string.IsNullOrWhiteSpace(ApiKey);
 }
@@ -136,7 +153,7 @@ public sealed class EnrichmentSettings
         {
             var model = fields[$"Models:Tasks:{task}:Model"]!.GetValue<string>();
             return new(S("Text:Endpoint"), model.Length == 0 ? S("Text:Model") : model, S("Text:ApiKey"), I("Text:TimeoutSeconds"),
-                fields[$"Models:Tasks:{task}:Effort"]!.GetValue<string>());
+                fields[$"Models:Tasks:{task}:Effort"]!.GetValue<string>(), S("Text:Provider"));
         }
         Text = ForTask("Preparation");
         ExpansionEnabled = fields["Enrichment:ExpansionEnabled"]!.GetValue<bool>();
@@ -144,11 +161,13 @@ public sealed class EnrichmentSettings
         AutomaticReview = ForTask("AutomaticReview");
         ManualReview = ForTask("ManualReview");
         Photo = ForTask("Photo");
-        Tts = new(S("Tts:Endpoint"), S("Tts:Model"), S("Tts:ApiKey"), I("Tts:TimeoutSeconds"));
-        Provider = SpeechProviderCapabilities.ProviderFor(Tts.Endpoint);
+        Tts = new(S("Tts:Endpoint"), S("Tts:Model"), S("Tts:ApiKey"), I("Tts:TimeoutSeconds"), provider: S("Tts:Provider"));
+        Provider = SpeechProviderCapabilities.ProviderFor(Tts.Endpoint, Tts.Provider);
         var primaryId = EnrichmentServiceGate.Identity("enrichment.tts", Tts.Endpoint, Provider);
         var credentials = new Dictionary<string, string> { [primaryId] = Tts.ApiKey };
-        foreach (var key in S("Tts:AdditionalApiKeys").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal))
+        // The relay owns upstream failover. Never send retained vendor keys to it.
+        var additional = Provider == SpeechProviderCapabilities.NewApi ? "" : S("Tts:AdditionalApiKeys");
+        foreach (var key in additional.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Distinct(StringComparer.Ordinal))
         {
             if (key == Tts.ApiKey) continue;
             var digest = HMACSHA256.HashData(Encoding.UTF8.GetBytes(key), Encoding.UTF8.GetBytes(primaryId));
@@ -268,6 +287,11 @@ public sealed class EnrichmentRuntimeConfiguration
     {
         cancellationToken.ThrowIfCancellationRequested();
         var candidate = Create(configuration, true);
+        var previous = Current.Enrichment;
+        var settings = candidate.Snapshot.Enrichment;
+        if (settings.Text.ReusesKeyAcrossRelayChange(previous.Text) || settings.Tts.ReusesKeyAcrossRelayChange(previous.Tts))
+            throw new InvalidOperationException("Replace or clear the API key when changing a relay.");
+
         return Task.FromResult<PreparedConfigurationChange?>(new(() => Publish(candidate.Snapshot), enrichmentVersions: candidate.Metadata));
     }
     public async Task<EnrichmentConfigurationSnapshot> WaitForChangeAsync(EnrichmentConfigurationSnapshot observed, CancellationToken cancellationToken)
@@ -303,11 +327,12 @@ public sealed class EnrichmentRuntimeConfiguration
         {
             if (key is null) return null;
             var selected = new SortedDictionary<string, JsonNode?>(StringComparer.Ordinal);
-            foreach (var field in fields.Where(f => f.Key != "Enrichment:Tts:AdditionalApiKeys" && include(f.Key) && !DefaultStyleField(f.Key, f.Value)))
+            foreach (var field in fields.Where(f => f.Key is not ("Enrichment:Tts:AdditionalApiKeys" or "Enrichment:Tts:Provider")
+                && (f.Key != "Enrichment:Text:Provider" || f.Value!.GetValue<string>() != "Auto") && include(f.Key) && !DefaultStyleField(f.Key, f.Value)))
                 selected.Add(field.Key, field.Value);
             // Include the resolved protocol under its historical digest key, so an equivalent upgrade keeps its version.
             if (include("Enrichment:Tts:Provider"))
-                selected.Add("Enrichment:Tts:Provider", SpeechProviderCapabilities.ProviderFor(fields["Enrichment:Tts:Endpoint"]!.GetValue<string>()));
+                selected.Add("Enrichment:Tts:Provider", SpeechProviderCapabilities.ProviderFor(fields["Enrichment:Tts:Endpoint"]!.GetValue<string>(), fields["Enrichment:Tts:Provider"]!.GetValue<string>()));
             var digest = Convert.ToBase64String(HMACSHA256.HashData(key, JsonSerializer.SerializeToUtf8Bytes(selected)));
             var oldDigest = versions[$"{Metadata}:{name}:Digest"];
             var version = versions[$"{Metadata}:{name}:Version"];
