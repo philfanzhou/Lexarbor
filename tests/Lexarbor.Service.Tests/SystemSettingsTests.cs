@@ -24,7 +24,7 @@ public sealed class SystemSettingsTests : IDisposable
     }
 
     private VocabularyWebApplicationFactory Factory(Dictionary<string, string?>? config = null) => new("Testing", true,
-        extraConfiguration: config, contentRootPath: _root);
+        extraConfiguration: config, legacyFileStore: true, contentRootPath: _root);
     private static HttpClient Admin(VocabularyWebApplicationFactory factory)
     {
         var client = factory.CreateClient();

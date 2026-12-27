@@ -390,7 +390,7 @@ for (const other of ['category', 'administrator'] as const) {
       await second.goto('/#/settings/rate-limits')
       await switchOf(second, '启用登录限流').check()
       await save(second).click()
-      await expect(notice(second)).toContainText('已保存到配置文件并立即生效')
+      await expect(notice(second)).toContainText('已保存到数据库并立即生效')
     } else {
       await second.route(enrichmentUrl, route => {
         if (route.request().method() === 'GET') return json(route, modelOf(catalogOf()))
@@ -826,7 +826,7 @@ test('a restart-only value is saved for the next start without touching what run
   await control(page, '默认日志级别').selectOption('Debug')
   await expect(page.getByRole('status', { name: '未保存的修改' })).toHaveText('1 处未保存，1 项重启后生效')
   await save(page).click()
-  await expect(notice(page)).toHaveText('已保存到配置文件，1 项将在重启服务后生效。')
+  await expect(notice(page)).toHaveText('已保存到数据库，1 项将在重启服务后生效。')
   expect(puts).toBe(1)
   // The control edits what the next start reads; the value in effect is still the old one.
   await expect(control(page, '默认日志级别')).toHaveValue('Debug')

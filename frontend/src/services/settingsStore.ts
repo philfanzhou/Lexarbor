@@ -38,7 +38,7 @@ const commonMessages: Record<number, string> = {
   412: '设置版本已变化，请重新读取后核对草稿再保存，不能覆盖其他页面或管理员的更新。',
   413: '配置请求超过服务器大小限制，请缩短输入。',
   428: '缺少设置版本，请重新读取后保存。',
-  503: '配置文件不可写或保存服务不可用，原配置保留。请检查文件权限后重试。'
+  503: '数据库配置不可写或保存服务不可用，原配置保留。请检查数据库连接和权限后重试。'
 }
 // Fixed local notices: a server error body is never shown beside a credential form.
 const moduleMessages: Record<Module, Record<number, string>> = {
@@ -349,8 +349,8 @@ export function useSettingsPage(groupId: string | null) {
         if ([409, 412, 428].includes(failed.status)) status.value = 'unknown'
       } else {
         notice.value = live && restart ? `已保存并回读确认：${live} 项立即生效，${restart} 项将在重启服务后生效。`
-          : restart ? `已保存到配置文件，${restart} 项将在重启服务后生效。`
-            : '已保存到配置文件并立即生效，已回读确认。'
+          : restart ? `已保存到数据库，${restart} 项将在重启服务后生效。`
+            : '已保存到数据库并立即生效，已回读确认。'
         tone.value = 'success'
         if (!(await reread(signal)) && current()) {
           notice.value = '保存结果未知，回读失败；请重新读取当前状态。草稿已保留。'

@@ -33,7 +33,7 @@ public static class DataProtectionRootKey
     public const string StartupFailureMessage =
         "The Data Protection key repository is unavailable or invalid. Check DataProtection:RootKey " +
         "(or the root-key file under data/) and the database; the key rows and the root key must come " +
-        "from the same deployment. Losing the root key only invalidates administrator sessions.";
+        "from the same deployment. Use offline recovery if the root is lost.";
 
     /// <summary>
     /// Resolved lazily on first use so every configuration source — including

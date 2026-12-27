@@ -73,14 +73,14 @@ function search() {
       <div v-if="!catalog.storageAvailable" class="lx-callout lx-callout--error" role="alert">
         <el-icon aria-hidden="true"><WarningFilled /></el-icon>
         <span class="lx-callout__body">
-          <strong class="lx-callout__title">配置文件当前无法读取或写入。</strong>
+          <strong class="lx-callout__title">数据库配置当前无法读取或写入。</strong>
           在线保存已暂停，现有运行状态不受影响。请检查数据目录的权限后重新读取。
         </span>
       </div>
-      <div v-else-if="catalog.externallyModified" class="lx-callout lx-callout--warning" role="status" aria-label="配置文件被外部修改">
+      <div v-else-if="catalog.externallyModified" class="lx-callout lx-callout--warning" role="status" aria-label="数据库配置被外部修改">
         <el-icon aria-hidden="true"><WarningFilled /></el-icon>
         <span class="lx-callout__body">
-          <strong class="lx-callout__title">配置文件在服务运行期间被外部修改。</strong>
+          <strong class="lx-callout__title">数据库配置在服务运行期间被外部修改。</strong>
           为保护这次修改，在线保存已暂停，重启后恢复；新值会在重启时生效。
         </span>
       </div>
@@ -161,7 +161,7 @@ function search() {
     <div v-else-if="page.status.value === 'unknown'" class="lx-card lx-unknown">
       <el-icon aria-hidden="true"><WarningFilled /></el-icon>
       <h3>当前配置状态未知</h3>
-      <p>读取配置失败。这可能只是网络问题，也可能是配置文件无法访问；在确认之前，页面不会显示任何配置值。</p>
+      <p>读取配置失败。这可能只是网络问题，也可能是数据库配置无法访问；在确认之前，页面不会显示任何配置值。</p>
       <el-button :loading="page.busy.value" @click="page.load()"><el-icon v-if="!page.busy.value" aria-hidden="true"><Refresh /></el-icon>重新读取</el-button>
     </div>
     <div v-else class="lx-card lx-card--pad" aria-busy="true" aria-label="正在读取配置">

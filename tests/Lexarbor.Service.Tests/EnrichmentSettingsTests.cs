@@ -23,7 +23,7 @@ public sealed partial class EnrichmentSettingsTests : IDisposable
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
     private string FilePath => Path.Combine(_root, "data", "appsettings.json");
     public EnrichmentSettingsTests() => File.WriteAllText(Path.Combine(_root, "appsettings.json"), "{\"Unknown\":{\"keep\":42},\"Audio\":{\"SecretKey\":\"synthetic-existing-s3-key\"}}");
-    private VocabularyWebApplicationFactory Factory(Dictionary<string, string?>? config = null) => new("Testing", true, contentRootPath: _root, extraConfiguration: config);
+    private VocabularyWebApplicationFactory Factory(Dictionary<string, string?>? config = null) => new("Testing", true, legacyFileStore: true, contentRootPath: _root, extraConfiguration: config);
     private static HttpClient Admin(VocabularyWebApplicationFactory factory)
     {
         var client = factory.CreateClient(); client.DefaultRequestHeaders.Authorization = new("Bearer", factory.CreateToken("admin")); return client;
@@ -657,7 +657,7 @@ public sealed partial class EnrichmentSettingsTests : IDisposable
     public async Task EnabledStartup_InitializesVersions_AndOverrideChangesOnlyAffectedVersion()
     {
         string? text; string? uk; string? us;
-        using (var factory = new VocabularyWebApplicationFactory("Testing", true, contentRootPath: _root,
+        using (var factory = new VocabularyWebApplicationFactory("Testing", true, legacyFileStore: true, contentRootPath: _root,
             extraConfiguration: new Dictionary<string, string?> { ["Enrichment:Text:Endpoint"] = "https://planner.example.test/v1", ["Enrichment:Text:Model"] = "fixture", ["Enrichment:Text:ApiKey"] = "synthetic-initial-key" }))
         using (var client = Admin(factory))
         {

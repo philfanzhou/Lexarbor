@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Lexarbor.Database;
 using Lexarbor.Host.Authentication;
+using Lexarbor.Host.Configuration;
 using Lexarbor.Learning.Database;
 using Microsoft.EntityFrameworkCore;
 using ServiceMantle.Audit;
@@ -12,6 +13,8 @@ namespace Lexarbor.Host;
 
 internal static class KeyRecoveryCommand
 {
+    private sealed record SettingsRow(Guid Revision, string Settings);
+
     private const string Command = "--recover-keys";
 
     public static async Task<int> RunAsync(string[] args)
@@ -100,7 +103,24 @@ internal static class KeyRecoveryCommand
         if (missing > 0)
             Console.WriteLine("Check for a public-only backup. Proceed only if those callers never used learning.");
         var sessionCount = await db.AdminSessions.CountAsync();
-        if (keyIds.Count == 0 && callers.Count == 0 && sessionCount == 0)
+        var configured = await db.Database.SqlQueryRaw<bool>(
+            "SELECT to_regnamespace('lexarbor_control') IS NOT NULL AS \"Value\"").SingleAsync();
+        Guid? settingsRevision = null;
+        string? recoverySettings = null;
+        if (configured)
+        {
+            var row = await db.Database.SqlQueryRaw<SettingsRow>(
+                "SELECT revision AS \"Revision\", settings AS \"Settings\" FROM lexarbor_control.configuration WHERE singleton")
+                .SingleAsync();
+            settingsRevision = row.Revision;
+            var safe = PostgresSettingsStore.RecoveryDocument(
+                PersistentConfigurationFileStore.Parse(System.Text.Encoding.UTF8.GetBytes(row.Settings)));
+            // Credentials are intentionally missing. Do not start an audio worker against an incomplete store.
+            PersistentConfigurationCoordinator.Write(safe, "Audio:Enabled", false, true);
+            recoverySettings = safe.ToJsonString();
+            Console.WriteLine("Stored configuration retained. Replace credentials and re-enable audio after verification.");
+        }
+        if (!configured && keyIds.Count == 0 && callers.Count == 0 && sessionCount == 0)
             throw new InvalidOperationException();
         var connection = db.Database.GetDbConnection();
         var plan = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
@@ -111,6 +131,8 @@ internal static class KeyRecoveryCommand
             keyIds,
             sessionCount,
             callers,
+            settingsRevision,
+            recoverySettings,
             schemas
         })))[..24];
         Console.WriteLine($"Lexarbor. Active keys={callers.Count}, administrator sessions={sessionCount}, " +
@@ -154,11 +176,22 @@ internal static class KeyRecoveryCommand
 
         // The first normal start creates an empty ring's keys under this new external root.
         WriteCredentials(Path.Combine(directory, "callers.json"), replacements);
-        _ = DataProtectionRootKey.Resolve(new ConfigurationBuilder().AddInMemoryCollection(
+        var replacementRoot = DataProtectionRootKey.Resolve(new ConfigurationBuilder().AddInMemoryCollection(
             new Dictionary<string, string?>
             {
                 [DataProtectionRootKey.KeyFileSetting] = Path.Combine(directory, DataProtectionRootKey.DefaultKeyFileName)
             }).Build(), directory);
+        if (settingsRevision is Guid previous && recoverySettings is not null)
+        {
+            var revision = Guid.NewGuid();
+            var envelope = PostgresSettingsStore.Seal(System.Text.Encoding.UTF8.GetBytes(recoverySettings),
+                revision, recoverySettings, replacementRoot);
+            if (await db.Database.ExecuteSqlAsync($"""
+                UPDATE lexarbor_control.configuration SET settings={recoverySettings}, envelope={envelope}, revision={revision}
+                WHERE singleton AND revision={previous}
+                """) != 1)
+                throw new InvalidOperationException();
+        }
         await tx.CommitAsync();
         return plan;
     }

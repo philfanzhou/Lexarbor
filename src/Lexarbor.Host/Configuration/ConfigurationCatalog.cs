@@ -213,7 +213,7 @@ internal static class ConfigurationCatalog
             ConfigurationApply.Restart, "How many trusted hops to walk back; it must equal the real hop count.", "1", 1, 10);
 
         // Data protection
-        const string rootKey = "The root key protects every administrator session and belongs to the deployment; replacing it signs every administrator out.";
+        const string rootKey = "The deployment root protects sessions and settings. Losing it requires offline recovery.";
         Add("DataProtection:RootKey", "data-protection", "root-key", "Data Protection root key", ConfigurationValueKind.Secret,
             ConfigurationApply.ReadOnly, "Injected by the deployment; its value is never reported.", reason: rootKey);
         Add("DataProtection:RootKeyFile", "data-protection", "root-key", "Data Protection root key file",

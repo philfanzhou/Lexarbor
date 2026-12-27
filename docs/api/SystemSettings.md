@@ -67,18 +67,18 @@ them and a few facts about the running host:
 | `raw` | The configured text when it could not be read as the field's type; otherwise null |
 | `hasValue` | For a secret: whether one is set |
 | `savedHasValue` | For a restart-only secret: whether the next start finds one. Never its value; null for any other key |
-| `savedValue` | For a restart-only key: the value the next start reads — the deployment's own value, else the file's, else the default. Never sent for a secret |
+| `savedValue` | For a restart-only key: the value the next start reads — the deployment's own value, else the document's, else the default. Never sent for a secret |
 | `defaultValue` | The value in effect while the key is absent |
 | `pendingRestart` | The next start would read another value than the one in effect |
 | `minimum`, `maximum`, `options`, `nullable` | The field's bounds, its choices, and whether a number may be empty |
 | `module`, `wire` | For a live key: the module that publishes it and the key's name in that module's request body |
-| `location` | For a model connection: the key the persisted file still holds it under, when an upgrade left it in the section an earlier release used; null whenever the file uses the shown key |
+| `location` | For a model connection: the key the persisted document still holds it under, when an upgrade left it in the section an earlier release used; null whenever the document uses the shown key |
 
 `kind` is one of `text`, `url`, `boolean`, `triState`, `integer`, `number`, `secret`,
-`list`, `integerList` and `select`. `storageAvailable` is false when the file cannot be
-read or written; `externallyModified` is true once the file changed on disk while the
+`list`, `integerList` and `select`. `storageAvailable` is false when the document cannot be
+read or written; `externallyModified` is true once the database revision changed while the
 host was running, which pauses online saves until a restart. `unknownFileKeys` names
-the leaf paths in the persisted file that the catalog does not describe; their values
+the leaf paths in the persisted document that the catalog does not describe; their values
 are never reported. No secret is serialized in any form: not the effective value, not
 the next-start value, not the default. The server and the database of
 `ConnectionStrings:Default` are reported alone, never its credential.
@@ -103,7 +103,7 @@ requires the current strong `If-Match` and an object whose names are configurati
 
 Numbers, booleans and strings are sent in their own type, lists as arrays of strings
 and lists of numbers as arrays of numbers; a list of numbers left empty removes its
-key. `null` removes the key from the file, so the next start reads the default;
+key. `null` removes the key from the document, so the next start reads the default;
 numbers and booleans always carry a value. A secret accepts the same
 `keep`/`replace`/`clear` object as the module endpoints, where `keep` changes nothing.
 Only restart-only keys are accepted: live keys belong to their module, read-only keys to
@@ -120,13 +120,13 @@ the instance identifier. A refusal names keys, never values.
 
 | Status | Result |
 |---|---|
-| 200 | Committed to the file for the next start; answers the current catalog. Nothing is published: the running process keeps its startup values until it restarts |
+| 200 | Committed to the document for the next start; answers the current catalog. Nothing is published: the running process keeps its startup values until it restarts |
 | 400 | Malformed body, or an invalid candidate; `fields` names the offending keys |
 | 409 | Requested keys are overridden by deployment configuration, with their names in `fields` |
-| 412 | Stale shared revision, concurrent save, or offline disk edit |
+| 412 | Stale shared revision, concurrent save, or external database edit |
 | 413 | Body exceeds 16384 bytes |
 | 428 | Missing `If-Match` |
-| 503 | Unsafe/unavailable configuration storage; the file keeps its previous content |
+| 503 | Unsafe/unavailable configuration storage; the document keeps its previous content |
 
 A restart-only value saved here does not reach the live modules: a module's candidate
 still holds the values this process runs with, so for example enabling a rate limit is
@@ -180,10 +180,10 @@ security headers. Settings APIs do not consume a rate-limit budget.
 
 | Status | Result |
 |---|---|
-| 200 | File committed and runtime switches published; GET confirms current state |
+| 200 | Database committed and runtime switches published; GET confirms current state |
 | 400 | Invalid JSON/fields, malformed or weak If-Match, or invalid enabled quota/window |
 | 409 | Requested switch is overridden by environment/command-line configuration |
-| 412 | Stale revision, concurrent save, or offline disk edit; refresh before retrying |
+| 412 | Stale revision, concurrent save, or external database edit; refresh before retrying |
 | 413 | Payload exceeds 4096 bytes |
 | 428 | Missing If-Match |
 | 503 | Configuration cannot be safely written; old runtime state remains active |
@@ -203,19 +203,16 @@ bucket and does not reset consumed permits. Only `/admin/auth/start` is metered.
 Audio upload concurrency and queue admission are separate from this setting.
 The retired `publicApi` response field and `publicApiEnabled` switch are removed.
 
-A save modifies only allowed settings in `<contentRoot>/data/appsettings.json`
-(`/app/data/appsettings.json` in containers), preserving unrelated JSON fields.
-The shared coordinator creates missing directories/files, writes a same-directory
-temporary file, flushes it, atomically replaces the target, then publishes one
-immutable runtime snapshot. The source template is never overwritten. Unix files
-are created as 0600 and new data directories as 0700. Read-only files/directories,
-unsafe links, malformed JSON, and write failures keep the old file and runtime;
-GET does not create the file. Restart loads the saved switches with the existing
-precedence: defaults < persisted file < environment < command line. Offline
-edits require restart; online file editing concurrent with page saves is unsupported.
+A save updates one PostgreSQL row with an expected revision before publishing
+the runtime snapshot. The server preserves unrelated fields and leaves the original
+import file untouched. The wire names `file`, `fileExists`, `configurationFile` and
+`unknownFileKeys` remain compatible with older clients. They describe the persisted
+document. The storage fact shows PostgreSQL. The adopted administrator role is
+editable even when a legacy environment value is still present. Other deployment
+overrides keep precedence. A concurrent writer requires a reload or restart.
 
 The page disables duplicate submission, keeps nonsecret drafts after failures,
-and reads back after saving. A lost PUT response may mean the file was committed:
+and reads back after saving. A lost PUT response may mean the document was committed:
 it displays an unknown outcome and performs GET, never automatically resubmits.
 If confirmation fails, retry the read and compare the current state with the draft.
 Leaving the page or logging out aborts reads and discards drafts. Drafts live in
@@ -255,7 +252,7 @@ Configure trusted proxies correctly and respect 429 Retry-After guidance; see
 ```
 
 The same administrator, Cookie/CSRF, Bearer precedence, security headers, no-store,
-opaque ETag and shared-file revision rules apply. A missing file does not prevent
+opaque ETag and database revision rules apply. A missing file does not prevent
 GET or first configuration. Credential values are never returned, including on
 successful PUT; only their presence and source are exposed. `fields` contains the
 eight names shown above. Sources are `default`, `file`, `environment`, and
@@ -298,20 +295,20 @@ advanced parameters. Saving performs no remote probe, bucket listing or creation
 an offline S3 endpoint or credentials without remote permission can still be
 saved. Verify the deployment through actual upload and playback.
 
-A successful PUT returns the GET shape and its ETag after atomic file commit and
+A successful PUT returns the GET shape and its ETag after atomic persistence commit and
 runtime publication. Editable retained audio fields are included in the persisted
 candidate, preserving credentials even on a first save without a template or after
-file loss. Environment/command-line values are not copied into the file. Unrelated
+legacy file loss. Deployment secrets are never copied. Unrelated
 RateLimits, OIDC and unknown JSON fields retain their values. Current runtime
 clients are replaced only after successful commit; rejected candidates leave the
-file and existing operations intact.
+database and existing operations intact.
 
 | Status | Result |
 |---|---|
 | 200 | Complete candidate committed and published immediately |
 | 400 | Invalid body, If-Match, enabled configuration, or local client construction |
 | 409 | Requested deployment override, or destination change with any audio asset/upload/invalidation record or active operation |
-| 412 | Stale shared revision, concurrent save, or offline disk edit |
+| 412 | Stale shared revision, concurrent save, or external database edit |
 | 413 | Body exceeds 16384 bytes, including streamed requests |
 | 428 | Missing If-Match |
 | 503 | Unsafe/unavailable configuration storage; previous runtime remains active |
@@ -335,7 +332,7 @@ credential-bearing request. See [Audio API](Audio.md) and
 ## Review assistant and enrichment
 
 `GET /admin/enrichment/settings` and conditional `PUT` use the same administrator,
-Cookie/CSRF, Bearer precedence, shared strong ETag, no-store and atomic file rules
+Cookie/CSRF, Bearer precedence, shared strong ETag, no-store and atomic persistence rules
 above. Integration/submission tokens have no access. The response has `revision`,
 `configurationReady`, `reviewAssistant`, `enrichment`, `tasks`, and a `fields` dictionary.
 Dictionary keys use dotted names, such as `enrichment.text.model`; each entry has
@@ -422,7 +419,7 @@ GET never creates a file. PUT accepts at least one known field or credential
 operation, with a 16384-byte body limit, a maximum JSON depth of 8, strict types and
 no duplicate/unknown names. Repeating the same setting through nested and dotted
 property names returns 400, including credential `keep` operations; rejection
-leaves the file, runtime snapshot, configuration versions and ETag unchanged.
+leaves the document, runtime snapshot, configuration versions and ETag unchanged.
 Endpoints must be absolute HTTP(S) URLs without user
 information, query or fragment. Errors are fixed English text and never echo input.
 Status codes are 200, 400, 409, 412, 413, 428 and 503 with the same meanings as the
@@ -430,7 +427,7 @@ S3 settings API, except no storage-destination migration check is involved.
 
 Each operation captures one immutable published snapshot. A successful save affects
 subsequent review operations and enrichment consumers without restart; an in-flight
-operation retains its model/key snapshot. File, parsing, candidate, cancellation
+operation retains its model/key snapshot. Database, parsing, candidate, cancellation
 before commit or concurrency failures publish nothing. After the atomic commit,
 publication completes even if the response is lost; GET before deciding to resave.
 
@@ -447,7 +444,7 @@ missing/changed metadata without calling suppliers. Disabled legacy deployments 
 not create a file. An effective deployment override change invalidates only affected
 versions and enabled startup persists their replacements; unwritable metadata keeps
 generation waiting. Retain the
-whole configuration file, not just visible fields, across container replacement.
+whole configuration schema, not just visible fields, across container replacement.
 
 ### Administrator page
 
@@ -558,7 +555,7 @@ requests or old sessions are ignored. No preview data enters web storage.
 
 Saving settings and `configurationReady` do not establish speech quality. Use the
 [acceptance checklist](../development/EnrichmentAcceptance.md) for the supported
-provider/model and both configured accents. Preserve the complete server-side file
+provider/model and both configured accents. Preserve the complete server-side document
 with private version metadata when replacing a container. Restarting with the same
 configuration preserves failure allowance and waiting; a service becoming healthy
 alone never resets exhausted steps.

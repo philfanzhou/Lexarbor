@@ -41,7 +41,7 @@ try {
     const written = page.waitForRequest(request => request.method() === 'PUT');
     await save.click(); const request = await written;
     check(request.headers()['if-match'] && request.headers()['x-signacore-csrf']);
-    await page.waitForFunction(() => document.querySelector('[aria-label="配置状态"]').textContent.includes('已保存到配置文件'));
+    await page.waitForFunction(() => document.querySelector('[aria-label="配置状态"]').textContent.includes('已保存到数据库'));
     check(await secretInputs().count() === 0);
     step = 'reload and concurrent cross-category version conflict';
     await page.reload(); await region().waitFor();
@@ -88,9 +88,9 @@ try {
     // Restore actual S3 signing region with an explicit new user submission.
     await page.unroute('**/admin/system/settings/audio-storage');
     await region().fill('us-east-1'); await save.click();
-    await page.waitForFunction(() => document.querySelector('[aria-label="配置状态"]').textContent.includes('已保存到配置文件'));
+    await page.waitForFunction(() => document.querySelector('[aria-label="配置状态"]').textContent.includes('已保存到数据库'));
   } else if (mode === 'readonly') {
-    step = 'read-only file failure preserves service and current configuration';
+    step = 'database write failure preserves service and current configuration';
     await region().fill('test-region'); await save.click();
     await page.waitForFunction(() => document.querySelector('[aria-label="配置状态"]').textContent.includes('保存失败（503）'));
     check((await page.evaluate(async () => (await fetch('/admin/settings-login-probe')).status)) === 200);
@@ -105,7 +105,7 @@ try {
     step = 'live audio toggle from real form keeps credentials and objects';
     await storageSwitch.setChecked(mode === 'enable');
     await save.click();
-    await page.waitForFunction(() => document.querySelector('[aria-label="配置状态"]').textContent.includes('已保存到配置文件'));
+    await page.waitForFunction(() => document.querySelector('[aria-label="配置状态"]').textContent.includes('已保存到数据库'));
     check(await page.getByText('已设置（不显示原值）').count() === 2);
   } else if (mode === 'playback' || mode === 'restart') {
     step = 'persisted settings and empty secret controls';

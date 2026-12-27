@@ -6,7 +6,7 @@ Open **系统设置** (`/#/settings`) to see and edit these keys. The overview c
 
 ## Models
 
-Open **系统设置 → 推理模型** or **系统设置 → 语音生成** to edit the server's model connections. An administrator can also place nested JSON in `/app/data/appsettings.json`, or set container environment variables using `__` for each `:`. For example, `Models:Reasoning:Model` becomes `Models__Reasoning__Model`. Pass the variable to the container itself. A variable exported only in the host shell may not reach it. The settings page applies successful saves immediately. Restart after editing the file or changing deployment overrides. Environment and command-line overrides are read-only in the settings page.
+Open **系统设置 → 推理模型** or **系统设置 → 语音生成** to edit the server's model connections. On initial adoption the host imports `/app/data/appsettings.json`. Operators can also set container environment variables using `__` for each `:`. For example, `Models:Reasoning:Model` becomes `Models__Reasoning__Model`. Pass the variable to the container itself. A variable exported only in the host shell may not reach it. The settings page applies successful saves immediately. Restart after changing deployment overrides. Environment and command-line overrides are read-only in the settings page.
 
 | Section | Keys within that section | How Lexarbor uses it |
 |---|---|---|
@@ -20,7 +20,7 @@ Open **系统设置 → 推理模型** or **系统设置 → 语音生成** to e
 
 Set `Provider` independently on each connection. The default `Auto` preserves direct connections. Select `MiniMaxViaNewAPI` only for a trusted New API deployment with the MiniMax channels enabled. Use a versioned HTTPS base such as `https://relay.example.org/v1`. Plain HTTP is accepted only for literal private or loopback IPv4 addresses, for example `http://172.18.0.1:3001/v1` on an isolated Docker bridge. HTTP exposes the key and content to anyone on the network path. Restrict access to the service network. URLs must omit credentials, queries and fragments.
 
-1. Back up the settings file and record any deployment overrides. Keep the current task models, timeouts, voices, speeds and style parameters. Verify that the relay permits every selected model, including overrides.
+1. Back up the complete database and legacy settings file and record any deployment overrides. Keep the current task models, timeouts, voices, speeds and style parameters. Verify that the relay permits every selected model, including overrides.
 2. Change the provider, endpoint and primary key together for each connection. Use a relay credential supplied by your secret store. Live edits and speech previews reject reuse of the saved key when switching into or out of relay mode or changing the relay address. When changing files or deployment secrets, replace the key yourself. Clear `Models:Speech:AdditionalApiKeys` before switching. Relay mode ignores any remaining additional keys.
 3. Preview both accents with a word and sentence. Check the actual pronunciation, then verify a missing reading, a Flash task if configured, review and photo import. Check pending tasks and relay usage before wider rollout. Existing audio bindings remain intact. Missing work can resume automatically and incur charges.
 4. To roll back, restore `Auto`, the original endpoints and their matching credentials together, including any direct subscriptions. Restart after changing deployment settings.
@@ -266,7 +266,7 @@ The OTLP header value is the environment-only variable `LEXARBOR_TELEMETRY_OTLP_
 | `LEXARBOR_POSTGRES_IMAGE` | `postgres:16` | PostgreSQL image used by Compose. |
 | `LEXARBOR_DB_PASSWORD` | required | Password used for the Compose database and the application connection. |
 
-The [launcher](../../scripts/start.sh) also maps the `LEXARBOR_*` aliases for application settings such as `LEXARBOR_DATABASE_CONNECTION_STRING` to their corresponding container keys. To set model variables with Compose, add `Models__Reasoning__...` and `Models__Speech__...` in the Lexarbor service's `environment` block. With the standalone launcher, use the admin settings page or the mounted JSON file.
+The [launcher](../../scripts/start.sh) also maps the `LEXARBOR_*` aliases for application settings such as `LEXARBOR_DATABASE_CONNECTION_STRING` to their corresponding container keys. To set model variables with Compose, add `Models__Reasoning__...` and `Models__Speech__...` in the Lexarbor service's `environment` block. With the standalone launcher, use the admin settings page.
 
 ### Standalone launcher aliases
 
@@ -325,3 +325,10 @@ An unset alias supplies no override. With an authority and no issuer override, t
 | `APP_VERSION` | `0.0.0-dev` | Application version embedded in the build. |
 | `APP_REVISION` | empty | Source revision embedded in the build. |
 | `APP_CHANNEL` | `development` | Release channel embedded in the build. |
+
+## PostgreSQL settings ownership
+
+The first successful upgrade imports the legacy JSON. Update the administrator role
+in System settings and restart. Repeating an old role override cannot roll it back.
+Other deployment variables remain read-only in the UI. See [deployment](Deployment.md#persistent-settings-writes)
+for migration, credential handling and rollback.

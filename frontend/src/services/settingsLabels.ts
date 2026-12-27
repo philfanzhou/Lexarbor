@@ -286,7 +286,7 @@ export function reasonLabel(reason: string): string {
   if (reason.includes('root key')) return '根密钥保护所有管理员会话，更换它会让所有管理员登录失效。请通过部署环境或密钥文件管理。'
   if (reason.includes('running process is bound')) return '运行中的进程已绑定这个数据库。更换位置需要停机后离线操作。'
   if (reason.includes('never enters configuration')) return '授权值只存在于进程的环境变量中，不进入配置。请通过部署环境设置。'
-  if (reason.startsWith('Removed.')) return '已移除的配置，网页和配置文件里都不要再设置。'
+  if (reason.startsWith('Removed.')) return '已移除的配置，网页和数据库配置里都不要再设置。'
   return reason
 }
 

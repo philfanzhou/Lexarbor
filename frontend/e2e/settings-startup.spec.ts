@@ -63,7 +63,7 @@ test('restart-only values are saved for the next start with CSRF and the revisio
   await control(page, '令牌签发者').fill('https://id.example.com')
   await expect(page.getByRole('status', { name: '未保存的修改' })).toHaveText('2 处未保存，2 项重启后生效')
   await save(page).click()
-  await expect(notice(page)).toHaveText('已保存到配置文件，2 项将在重启服务后生效。')
+  await expect(notice(page)).toHaveText('已保存到数据库，2 项将在重启服务后生效。')
   expect(puts).toBe(1)
   const pending = row(page, 'IdentityService:Authority').getByLabel('重启后的值')
   await expect(pending).toContainText('当前生效')
@@ -90,7 +90,7 @@ test('a credential only the next start reads is replaced through the restart end
   await control(page, '登录应用 Client Secret').fill('synthetic-rotated-secret')
   await expect(row(page, 'AdminAuthentication:OidcCode:ClientSecret').getByLabel('重启后的值')).toContainText('已更换（不显示原值）')
   await save(page).click()
-  await expect(notice(page)).toContainText('已保存到配置文件')
+  await expect(notice(page)).toContainText('已保存到数据库')
   await expect(notice(page)).toContainText('密钥输入已清空')
   expect(puts).toBe(1)
   await expect(secretInput(page)).toHaveCount(0)
@@ -122,7 +122,7 @@ test('the automatic choice of a three-way key removes it, and a list is sent exa
   await page.goto('/#/settings/identity')
   await control(page, '强制 HTTPS 获取签名元数据').selectOption('auto')
   await save(page).click()
-  await expect(notice(page)).toContainText('已保存到配置文件')
+  await expect(notice(page)).toContainText('已保存到数据库')
   expect(bodies[0]).toEqual({ 'IdentityService:RequireHttpsMetadata': null })
 
   await category(page, '网络与代理').click()
@@ -140,7 +140,7 @@ test('the automatic choice of a three-way key removes it, and a list is sent exa
   await control(page, '受信任的代理网段').press('Enter')
   await control(page, '转发跳数上限').fill('2')
   await save(page).click()
-  await expect(notice(page)).toContainText('已保存到配置文件，3 项将在重启服务后生效。')
+  await expect(notice(page)).toContainText('已保存到数据库，3 项将在重启服务后生效。')
   expect(bodies[1]).toEqual({ 'Network:TrustedProxies': ['10.0.0.1'], 'Network:TrustedNetworks': ['172.18.0.0/16'], 'Network:ForwardLimit': 2 })
 })
 
@@ -170,7 +170,7 @@ test('a refusal names its fields, keeps the draft, and clears when the value is 
   await expect(refused).toHaveCount(0)
   await expect(save(page)).toBeEnabled()
   await save(page).click()
-  await expect(notice(page)).toContainText('已保存到配置文件')
+  await expect(notice(page)).toContainText('已保存到数据库')
   expect(puts).toBe(2)
 })
 
@@ -192,7 +192,7 @@ test('a deployment override is read-only with its reason and stays out of the sa
   await expect(row(page, 'IdentityService:Authority')).not.toContainText('默认')
   await control(page, '令牌签发者').fill('https://id.example.com')
   await save(page).click()
-  await expect(notice(page)).toContainText('已保存到配置文件')
+  await expect(notice(page)).toContainText('已保存到数据库')
   expect(puts).toBe(1)
 })
 
@@ -275,7 +275,7 @@ test('when a live switch commits and a restart value is refused, the first is co
   await expect(control(page, '登录请求次数上限')).toHaveValue('500')
   await control(page, '登录请求次数上限').fill('400')
   await save(page).click()
-  await expect(notice(page)).toHaveText('已保存到配置文件，1 项将在重启服务后生效。')
+  await expect(notice(page)).toHaveText('已保存到数据库，1 项将在重启服务后生效。')
   expect(matches[2]).toBe(nextRevision)
 })
 

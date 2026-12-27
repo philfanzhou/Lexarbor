@@ -50,7 +50,7 @@ const nextStart = computed(() => props.field.kind === 'secret' ? secretNext.valu
 const running = computed(() => formatValue(props.field, props.field.value))
 const unset = computed(() => props.field.kind === 'secret' ? !props.field.hasValue : props.field.value === null || props.field.value === '')
 
-const sourceText = { default: '默认值', file: '配置文件', environment: '环境变量', commandLine: '启动参数' } as const
+const sourceText = { default: '默认值', file: '数据库配置', environment: '环境变量', commandLine: '启动参数' } as const
 const meta = computed(() => {
   const field = props.field
   // A model connection an upgrade left under an earlier release's section: said where the file keeps it.
