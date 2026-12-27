@@ -61,22 +61,25 @@ internal static class SettingsApiProbe
                 var initial = await host.ReadAsync(); Check(!initial.Enabled && !File.Exists(Path.Combine(root, "data/appsettings.json")), "GET must not create configuration.");
                 stage = "initial settings save";
                 await host.BrowserAsync("configure", options);
-                using (var persisted = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(root, "data/appsettings.json"))))
+                Check(!File.Exists(Path.Combine(root, "data/appsettings.json")), "Browser save must not create a settings file.");
+                await using (var control = new VocabularyDbContext(dbOptions))
                 {
-                    var audio = persisted.RootElement.GetProperty("Audio");
-                    Check(audio.GetProperty("Enabled").GetBoolean() && audio.GetProperty("AccessKey").GetString() == options.AccessKey
-                        && audio.GetProperty("SecretKey").GetString() == options.SecretKey, "Browser save must create the complete private configuration file.");
-                }
-                if (!OperatingSystem.IsWindows())
-                {
-                    stage = "read-only browser save";
-                    var savedFile = Path.Combine(root, "data/appsettings.json");
-                    var beforeReadOnly = await File.ReadAllBytesAsync(savedFile);
-                    File.SetUnixFileMode(savedFile, UnixFileMode.UserRead);
+                    var projection = await control.Database.SqlQueryRaw<string>(
+                        """SELECT settings AS "Value" FROM lexarbor_control.configuration""").SingleAsync();
+                    Check(!projection.Contains(options.AccessKey, StringComparison.Ordinal)
+                        && !projection.Contains(options.SecretKey, StringComparison.Ordinal), "Recovery settings must exclude S3 credentials.");
+                    stage = "rejected database write";
+                    var beforeReadOnly = await host.ReadAsync();
+                    // Reject only new writes in the disposable database. Reads and playback must survive.
+                    await control.Database.ExecuteSqlRawAsync(
+                        "ALTER TABLE lexarbor_control.configuration ADD CONSTRAINT probe_reject_write CHECK (false) NOT VALID");
                     try { await host.BrowserAsync("readonly", options); }
-                    finally { File.SetUnixFileMode(savedFile, UnixFileMode.UserRead | UnixFileMode.UserWrite); }
-                    var afterReadOnly = await File.ReadAllBytesAsync(savedFile);
-                    Check(beforeReadOnly.SequenceEqual(afterReadOnly), "Read-only browser save must preserve the configuration file.");
+                    finally
+                    {
+                        await control.Database.ExecuteSqlRawAsync(
+                            "ALTER TABLE lexarbor_control.configuration DROP CONSTRAINT probe_reject_write");
+                    }
+                    Check((await host.ReadAsync()).Revision == beforeReadOnly.Revision, "Rejected write must preserve the settings revision.");
                 }
                 stage = "MP3 upload";
                 using var uploadBody = new MultipartFormDataContent();
@@ -171,10 +174,13 @@ internal static class SettingsApiProbe
             var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = root });
             builder.Logging.ClearProviders(); builder.WebHost.ConfigureKestrel(server => server.Listen(IPAddress.Loopback, 0));
             builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["Audio:OperationTimeoutSeconds"] = "3", ["Audio:RecoveryIntervalSeconds"] = "10", ["RateLimits:AdminLogin:PermitLimit"] = "2", ["RateLimits:AdminLogin:WindowSeconds"] = "600" });
-            var file = new PersistentConfigurationFileStore(root);
-            builder.Configuration.AddJsonFile(file.FilePath, optional: true, reloadOnChange: false);
+            var store = new PostgresSettingsStore(root, ProbeDatabase.For(root), builder.Configuration);
+            await store.LoadAsync(() => new ConfigurationFileSnapshot(null, null));
+            builder.Configuration.AddJsonStream(new MemoryStream(store.Read().Bytes!));
+            store.Provider = ((IConfigurationRoot)builder.Configuration).Providers.Last();
+            await store.ActivateAsync(initialize: true);
             if (commandLineOverride) builder.Configuration.AddCommandLine(["--Audio:Region=us-east-1"]);
-            builder.Services.AddSingleton(file);
+            builder.Services.AddSingleton<PersistentConfigurationFileStore>(store);
             builder.Services.AddSingleton<EnrichmentRuntimeConfiguration>();
             // MapSystemSettings includes draft speech previews; its service
             // parameters must resolve even when this probe only exercises S3 settings.
@@ -183,7 +189,7 @@ internal static class SettingsApiProbe
                 .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
             builder.Services.AddSingleton<PronunciationSpeechClient>();
             builder.Services.AddSingleton<SpeechPreviewAdmission>();
-            builder.Services.AddSingleton(provider => new PersistentConfigurationCoordinator((IConfigurationRoot)provider.GetRequiredService<IConfiguration>(), file));
+            builder.Services.AddSingleton(provider => new PersistentConfigurationCoordinator((IConfigurationRoot)provider.GetRequiredService<IConfiguration>(), store));
             // The settings pages open with the configuration catalog, which also reads the sign-in
             // settings; this host has no admin registration to bind them.
             builder.Services.AddOptions<AdminOidcSettings>().Configure<IConfiguration>((settings, composed) => settings.Load(composed));

@@ -115,7 +115,7 @@ public sealed class ConfigurationCatalogTests : IDisposable
         Seed("""{"AdminAuthentication":{"RequiredRole":"reviewer"},"Audio":{"KeyPrefix":"recordings/"}}""");
         var shared = Guid.NewGuid().ToString("N");
         VocabularyWebApplicationFactory Host() => new("Testing", true, sharedDatabase: shared,
-            contentRootPath: _root, keyContentRoot: _root);
+            contentRootPath: _root, keyContentRoot: Path.Combine(_root, "keys"));
         using (var first = Host())
         using (var client = Admin(first, "reviewer"))
         {

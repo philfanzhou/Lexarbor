@@ -428,7 +428,7 @@ one horizontally scrolling strip that keeps the current category in view.
   exact routes, and that of the API keys page beside them.
 
 Every row shows the key's Chinese name, its configuration key, what it does, where its
-value comes from (默认值, 配置文件, 环境变量, 启动参数), its bounds and default, and one of
+value comes from (默认值, 数据库配置, 环境变量, 启动参数), its bounds and default, and one of
 three badges: **立即生效** (green: saved and published at once), **重启生效** (amber:
 saved to PostgreSQL and applied at the next start) or **只读** (grey, with a lock and the
 reason the deployment owns it). A restart-only key that was saved but not yet applied
