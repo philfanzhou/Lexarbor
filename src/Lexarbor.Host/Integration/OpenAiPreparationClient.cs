@@ -223,7 +223,10 @@ public sealed class OpenAiPreparationClient(
             || explicitKind != null && plan.EntryKind != explicitKind)
             return Result(PronunciationPreparationOutcome.InvalidPlan, "invalid_plan", true);
         var required = Clean(input.Phonetic);
-        if (!TemplateExpanded(request.Word.Word, plan.SpokenText))
+        // Changing the returned control mode must not relax a plain target's expansion rules.
+        var allowsNatural = NaturalPronunciation.CanPlan(request, input, snapshot);
+        if (!TemplateExpanded(request.Word.Word, plan.SpokenText)
+            || allowsNatural && !NaturalPronunciation.MatchesTarget(input.Word, plan.SpokenText, plan.EntryKind))
             return Result(PronunciationPreparationOutcome.InvalidPlan, "template_unexpanded", true);
         // Ignore unsolicited field candidates. These permissions are determined
         // from captured catalog data and switches, never model claims.
@@ -244,7 +247,7 @@ public sealed class OpenAiPreparationClient(
                 explicitKind == null ? plan.EntryKind : null);
             var ready = new PreparedPronunciation(contentPlan, input, request.InputVersion, snapshot.TextVersion!, plan.EntryKind,
                 plan.ClassificationBasis.Trim(), plan.RequiredPhonetic, plan.SpeechPhonetic, PronunciationControl.Natural);
-            if (!NaturalPronunciation.CanPlan(request, input, snapshot) || !NaturalPronunciation.Valid(ready)
+            if (!allowsNatural || !NaturalPronunciation.Valid(ready)
                 || writableCandidate != null && SpeechProviderCapabilities.ValidatedIpa(PronunciationPhonetics.SingleReading(writableCandidate)) == null
                 || JsonSerializer.Serialize(contentPlan).Length > 16384 || SpeechProviderCapabilities.PreparationError(ready, snapshot) != null)
                 return Result(PronunciationPreparationOutcome.InvalidPlan, "invalid_plan", true);

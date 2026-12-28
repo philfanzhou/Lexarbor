@@ -396,8 +396,10 @@ Eligible phrases and words with complete fields use a local plan without a text
 request. Missing word fields still go through the planner. A newly generated IPA
 can fill the catalog without entering the speech request. The planner must expand
 `sb.` and `sth.` to `somebody` and `something` in place for natural speech.
-The server checks the exact expansion, word order and absence of extra directions
-before dispatch. This policy leaves existing audio and the configured model unchanged.
+The server checks the exact expansion and word order even when the planner
+returns IPA for a natural speech request. An expanded placeholder target must
+remain a phrase. Natural plans cannot carry extra directions. This policy
+leaves existing audio and the configured model unchanged.
 
 Requests and responses are limited to 64 KiB, including streamed responses without a
 length header. There are at most 100 meanings/position kinds and POS candidates;

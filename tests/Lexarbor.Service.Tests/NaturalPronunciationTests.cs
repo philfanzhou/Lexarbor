@@ -92,6 +92,16 @@ public sealed partial class PronunciationSpeechTests
         Assert.Contains("natural", item.Prompt);
         Assert.Null(item.Validate(NaturalAnswer("give something somebody", "phrase", null)).Plan);
         Assert.Null(item.Validate(NaturalAnswer("give sb. sth.", "phrase", null)).Plan);
+        var ipa = JsonNode.Parse(NaturalAnswer("give something somebody", "phrase", null))!;
+        ipa["pronunciationControl"] = "ipa";
+        ipa["pronunciationHint"] = "ɡɪv ˈsʌmθɪŋ ˈsʌmbədi";
+        ipa["speechPhonetic"] = "ɡɪv ˈsʌmθɪŋ ˈsʌmbədi";
+        Assert.Null(item.Validate(ipa.ToJsonString()).Plan);
+        ipa["spokenText"] = "give somebody something";
+        ipa["pronunciationHint"] = "ɡɪv ˈsʌmbədi ˈsʌmθɪŋ";
+        ipa["speechPhonetic"] = "ɡɪv ˈsʌmbədi ˈsʌmθɪŋ";
+        Assert.Equal(PronunciationControl.Ipa, item.Validate(ipa.ToJsonString()).Plan!.Control);
+        Assert.Null(item.Validate(NaturalAnswer("give somebody something", "word", "ɡɪv")).Plan);
         var result = item.Validate(NaturalAnswer("give somebody something", "phrase", null));
         Assert.Equal(PronunciationSpeechOutcome.Ready, (await f.Client.GenerateAsync(result, Ct)).Outcome);
         Assert.DoesNotContain("pronunciation_dict", Assert.Single(f.Handler.Bodies));

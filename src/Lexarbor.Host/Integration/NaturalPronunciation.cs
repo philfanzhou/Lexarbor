@@ -49,7 +49,10 @@ internal static class NaturalPronunciation
     internal static bool Valid(PreparedPronunciation plan) =>
         plan.Control == PronunciationControl.Natural && !plan.Input.IsMeaning && plan.RequiredPhonetic == null
         && plan.SpeechPhonetic == null && plan.Content.PronunciationHint == null
-        && Plain(plan.Content.SpokenText) && plan.Content.SpokenText == Expanded(plan.Input.Word);
+        && Plain(plan.Content.SpokenText) && MatchesTarget(plan.Input.Word, plan.Content.SpokenText, plan.EntryKind);
+
+    internal static bool MatchesTarget(string word, string spoken, string kind) =>
+        spoken == Expanded(word) && (spoken == word || kind == "phrase");
 
     // A model can expand a placeholder, but cannot add speech or change word order.
     private static string Expanded(string word) => Regex.Replace(word, @"(?<!\S)(?:\((?:sb|sth)\.\)|(?:sb|sth)\.)(?!\S)",
