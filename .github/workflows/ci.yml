@@ -74,16 +74,16 @@ jobs:
         run: python3 .github/scripts/test-build-identity.py
 
   backend-shard:
-    name: Backend tests shard ${{ matrix.shard }}/4
+    name: Backend tests shard ${{ matrix.shard }}/6
     runs-on: ubuntu-latest
-    # Each shard runs roughly a quarter of the PostgreSQL test suite with its own
+    # Each shard runs roughly a sixth of the PostgreSQL test suite with its own
     # container and database-creation lock. The former single job could take over
     # 22 minutes; leave generous margin for the slowest shard.
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -114,7 +114,7 @@ jobs:
         run: >-
           node .github/scripts/run_backend_test_shard.mjs
           --shard ${{ matrix.shard }}
-          --shards 4
+          --shards 6
           --configuration Release
           --results-directory TestResults
 
@@ -154,14 +154,14 @@ jobs:
           path: TestResults
           merge-multiple: true
 
-      # Fails closed unless all four shards produced passing TRX and Cobertura
+      # Fails closed unless all six shards produced passing TRX and Cobertura
       # files whose assigned classes and test counts add up to the full
       # 3007-test baseline. A filter that misses tests makes the job fail.
       - name: Verify every discovered test ran exactly once
         if: always()
         run: >-
           node .github/scripts/verify_backend_test_shards.mjs TestResults
-          --shards 4
+          --shards 6
           --expected-total 3007
 
       - name: Write test summary
