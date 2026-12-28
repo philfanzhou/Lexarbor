@@ -1,9 +1,9 @@
 #!/usr/bin/env node
-// Discover test classes from both projects, assign whole classes to deterministic
-// shards balanced by measured class duration (falling back to a per-test estimate),
-// and run only this shard's classes. Each project runs in its own process, so every
-// shard gets its own PostgreSQL container and its own database-creation lock without
-// changing any test code.
+// Discover test methods from both projects, assign individual test methods to
+// deterministic shards balanced by measured method duration (falling back to a
+// per-test estimate), and run only this shard's methods. Each project runs in
+// its own process, so every shard gets its own PostgreSQL container and its own
+// database-creation lock without changing any test code.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -45,14 +45,14 @@ export function loadShardWeights(file) {
     throw new Error('Shard weights are not valid JSON.');
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('Shard weights must map test classes to milliseconds.');
+    throw new Error('Shard weights must map test methods to milliseconds.');
   }
   const weights = new Map();
-  for (const [className, value] of Object.entries(parsed)) {
-    if (!className || typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+  for (const [methodName, value] of Object.entries(parsed)) {
+    if (!methodName || typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
       throw new Error('Each shard weight must be a positive number of milliseconds.');
     }
-    weights.set(className, value);
+    weights.set(methodName, value);
   }
   if (weights.size === 0) {
     throw new Error('Shard weights are empty.');
@@ -60,7 +60,7 @@ export function loadShardWeights(file) {
   return weights;
 }
 
-export function parseDiscoveredClasses(output, projectRoot) {
+export function parseDiscoveredMethods(output, projectRoot) {
   const prefix = `${projectRoot}.`;
   const counts = new Map();
   for (const rawLine of output.split(/\r?\n/)) {
@@ -71,10 +71,9 @@ export function parseDiscoveredClasses(output, projectRoot) {
     const beforeArguments = line.split('(', 1)[0];
     const separator = beforeArguments.lastIndexOf('.');
     if (separator < prefix.length || separator === beforeArguments.length - 1) {
-      throw new Error('A discovered test name has no fully qualified class prefix.');
+      throw new Error('A discovered test name has no fully qualified method name.');
     }
-    const className = beforeArguments.slice(0, separator);
-    counts.set(className, (counts.get(className) ?? 0) + 1);
+    counts.set(beforeArguments, (counts.get(beforeArguments) ?? 0) + 1);
   }
   if (counts.size === 0) {
     throw new Error(`Test discovery returned no tests for ${projectRoot}.`);
@@ -82,24 +81,24 @@ export function parseDiscoveredClasses(output, projectRoot) {
   return counts;
 }
 
-export function assignShards(classCounts, shardCount, weights = new Map()) {
+export function assignShards(methodCounts, shardCount, weights = new Map()) {
   if (!Number.isInteger(shardCount) || shardCount < 1) {
     throw new Error('Shard count must be a positive integer.');
   }
   const shards = Array.from({ length: shardCount }, () => ({
-    classes: {},
+    methods: {},
     testCount: 0,
     weightMs: 0,
   }));
-  const ordered = [...classCounts.entries()].map(([className, count]) => ({
-    className,
+  const ordered = [...methodCounts.entries()].map(([methodName, count]) => ({
+    methodName,
     count,
-    weight: weights.has(className) ? weights.get(className) : count * DEFAULT_WEIGHT_PER_TEST_MS,
+    weight: weights.has(methodName) ? weights.get(methodName) : count * DEFAULT_WEIGHT_PER_TEST_MS,
   })).sort((left, right) =>
     right.weight - left.weight
     || right.count - left.count
-    || (left.className < right.className ? -1 : left.className > right.className ? 1 : 0));
-  for (const { className, count, weight } of ordered) {
+    || (left.methodName < right.methodName ? -1 : left.methodName > right.methodName ? 1 : 0));
+  for (const { methodName, count, weight } of ordered) {
     let target = 0;
     for (let index = 1; index < shardCount; index += 1) {
       if (shards[index].weightMs < shards[target].weightMs
@@ -108,13 +107,13 @@ export function assignShards(classCounts, shardCount, weights = new Map()) {
         target = index;
       }
     }
-    shards[target].classes[className] = count;
+    shards[target].methods[methodName] = count;
     shards[target].testCount += count;
     shards[target].weightMs += weight;
   }
   for (const shard of shards) {
-    shard.classes = Object.fromEntries(
-      Object.entries(shard.classes).sort((left, right) =>
+    shard.methods = Object.fromEntries(
+      Object.entries(shard.methods).sort((left, right) =>
         (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0)),
     );
   }
@@ -147,7 +146,7 @@ function discoverTests(project, configuration) {
         return;
       }
       try {
-        resolve(parseDiscoveredClasses(stdout, project.name));
+        resolve(parseDiscoveredMethods(stdout, project.name));
       } catch (error) {
         reject(error);
       }
@@ -212,7 +211,7 @@ async function main(argv) {
       sum + [...discovered.get(project.name).values()].reduce((left, right) => left + right, 0), 0),
     projects: Object.fromEntries(PROJECTS.map((project) => {
       const assigned = assignments.get(project.name)[options.shard - 1];
-      return [project.name, { classes: assigned.classes, test_count: assigned.testCount }];
+      return [project.name, { methods: assigned.methods, test_count: assigned.testCount }];
     })),
   };
   fs.writeFileSync(
@@ -224,15 +223,15 @@ async function main(argv) {
     + `(discovered ${manifest.discovered_total} tests):`);
   for (const project of PROJECTS) {
     const info = manifest.projects[project.name];
-    console.log(`  ${project.name}: ${Object.keys(info.classes).length} classes, ${info.test_count} tests`);
+    console.log(`  ${project.name}: ${Object.keys(info.methods).length} methods, ${info.test_count} tests`);
   }
 
   const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'lexarbor-shard-'));
   const running = [];
   try {
     for (const project of PROJECTS) {
-      const classes = Object.keys(manifest.projects[project.name].classes).sort();
-      if (classes.length === 0) {
+      const methods = Object.keys(manifest.projects[project.name].methods).sort();
+      if (methods.length === 0) {
         continue;
       }
       const projectResults = path.join(shardDirectory, project.name);
@@ -246,11 +245,11 @@ async function main(argv) {
         '--report-xunit-trx',
         '--coverage',
         '--coverage-output-format', 'cobertura',
-        ...classes.flatMap((className) => ['--filter-class', className]),
+        ...methods.flatMap((methodName) => ['--filter-method', methodName]),
       ];
       const logPath = path.join(tempDirectory, `${project.name}.log`);
       const logDescriptor = fs.openSync(logPath, 'w');
-      console.log(`Starting ${project.name} with ${classes.length} classes...`);
+      console.log(`Starting ${project.name} with ${methods.length} methods...`);
       const child = spawn('dotnet', args, { cwd: REPOSITORY, stdio: ['ignore', logDescriptor, logDescriptor] });
       fs.closeSync(logDescriptor);
       running.push({ name: project.name, child, logPath });

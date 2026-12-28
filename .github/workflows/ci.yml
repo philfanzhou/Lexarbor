@@ -74,16 +74,16 @@ jobs:
         run: python3 .github/scripts/test-build-identity.py
 
   backend-shard:
-    name: Backend tests shard ${{ matrix.shard }}/8
+    name: Backend tests shard ${{ matrix.shard }}/10
     runs-on: ubuntu-latest
-    # Each shard runs roughly an eighth of the PostgreSQL test suite with its own
+    # Each shard runs roughly a tenth of the PostgreSQL test suite with its own
     # container and database-creation lock. The former single job could take over
     # 22 minutes; leave generous margin for the slowest shard.
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,9 +104,9 @@ jobs:
       - name: Build
         run: dotnet build Lexarbor.sln --configuration Release --no-restore
 
-      # The shard script discovers test classes from both projects without
-      # starting a database, assigns whole classes deterministically by measured
-      # class duration, and runs only this shard's classes. Arguments after `--` go to
+      # The shard script discovers test methods from both projects without
+      # starting a database, assigns individual test methods deterministically by
+      # measured method duration, and runs only this shard's methods. Arguments after `--` go to
       # Microsoft.Testing.Platform, which replaces the VSTest --logger/--collect
       # options. Report file names are left at their defaults so the two test
       # projects do not overwrite each other's output.
@@ -114,7 +114,7 @@ jobs:
         run: >-
           node .github/scripts/run_backend_test_shard.mjs
           --shard ${{ matrix.shard }}
-          --shards 8
+          --shards 10
           --configuration Release
           --results-directory TestResults
 
@@ -154,14 +154,14 @@ jobs:
           path: TestResults
           merge-multiple: true
 
-      # Fails closed unless all eight shards produced passing TRX and Cobertura
-      # files whose assigned classes and test counts add up to the full
+      # Fails closed unless all ten shards produced passing TRX and Cobertura
+      # files whose assigned methods and test counts add up to the full
       # 3007-test baseline. A filter that misses tests makes the job fail.
       - name: Verify every discovered test ran exactly once
         if: always()
         run: >-
           node .github/scripts/verify_backend_test_shards.mjs TestResults
-          --shards 8
+          --shards 10
           --expected-total 3007
 
       - name: Write test summary

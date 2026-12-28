@@ -11,7 +11,7 @@ import {
   DEFAULT_WEIGHT_PER_TEST_MS,
   assignShards,
   loadShardWeights,
-  parseDiscoveredClasses,
+  parseDiscoveredMethods,
 } from './run_backend_test_shard.mjs';
 import { InvalidReport, verify } from './verify_backend_test_shards.mjs';
 
@@ -28,12 +28,12 @@ function escapeXml(value) {
 }
 
 function buildTrx(cases) {
-  const definitions = cases.map(([className, name], index) =>
-    `<UnitTest name="${escapeXml(name)}" id="id-${index}">`
-    + `<TestMethod className="${escapeXml(className)}" name="${escapeXml(name)}" />`
+  const definitions = cases.map(([className, methodName], index) =>
+    `<UnitTest name="${escapeXml(className)}.${escapeXml(methodName)}" id="id-${index}">`
+    + `<TestMethod className="${escapeXml(className)}" name="${escapeXml(methodName)}" />`
     + '</UnitTest>').join('');
-  const results = cases.map(([, name, outcome], index) =>
-    `<UnitTestResult testId="id-${index}" testName="${escapeXml(name)}" `
+  const results = cases.map(([className, methodName, outcome], index) =>
+    `<UnitTestResult testId="id-${index}" testName="${escapeXml(className)}.${escapeXml(methodName)}" `
     + `outcome="${escapeXml(outcome)}" duration="00:00:01" />`).join('');
   const passed = cases.filter(([, , outcome]) => outcome === 'Passed').length;
   const failed = cases.filter(([, , outcome]) => outcome === 'Failed').length;
@@ -58,25 +58,28 @@ function withTemporaryDirectory(callback) {
 
 function writeReport(root, distributions, mutate = null) {
   const discoveredTotal = distributions.reduce((total, distribution) =>
-    total + Object.values(distribution).reduce((sum, classes) =>
-      sum + Object.values(classes).reduce((left, right) => left + right, 0), 0), 0);
+    total + Object.values(distribution).reduce((sum, methods) =>
+      sum + Object.values(methods).reduce((left, right) => left + right, 0), 0), 0);
   for (const [position, distribution] of distributions.entries()) {
     const shardDirectory = path.join(root, `shard-${position + 1}`);
     const projects = {};
-    for (const [project, classes] of Object.entries(distribution)) {
+    for (const [project, methods] of Object.entries(distribution)) {
       const projectDirectory = path.join(shardDirectory, project);
       fs.mkdirSync(projectDirectory, { recursive: true });
       const cases = [];
-      for (const [className, count] of Object.entries(classes)) {
+      for (const [methodName, count] of Object.entries(methods)) {
+        const separator = methodName.lastIndexOf('.');
+        const className = methodName.slice(0, separator);
+        const shortName = methodName.slice(separator + 1);
         for (let number = 0; number < count; number += 1) {
-          cases.push([className, `${className}.Test${number}`, 'Passed']);
+          cases.push([className, shortName, 'Passed']);
         }
       }
       fs.writeFileSync(path.join(projectDirectory, 'results.trx'), buildTrx(cases));
       fs.writeFileSync(path.join(projectDirectory, 'coverage.cobertura.xml'), COVERAGE);
       projects[project] = {
-        classes: { ...classes },
-        test_count: Object.values(classes).reduce((left, right) => left + right, 0),
+        methods: { ...methods },
+        test_count: Object.values(methods).reduce((left, right) => left + right, 0),
       };
     }
     fs.writeFileSync(path.join(shardDirectory, 'manifest.json'), JSON.stringify({
@@ -93,12 +96,12 @@ function writeReport(root, distributions, mutate = null) {
 
 const validDistributions = () => [
   {
-    [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha': 2 },
-    [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta': 3 },
+    [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha.First': 2 },
+    [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta.First': 3 },
   },
   {
-    [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Gamma': 1 },
-    [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Delta': 2 },
+    [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Gamma.First': 1 },
+    [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Delta.First': 2 },
   },
 ];
 
@@ -118,7 +121,7 @@ test('shard assignment is deterministic, complete and count-balanced', () => {
   const first = assignShards(counts, 4);
   const second = assignShards(counts, 4);
   assert.deepEqual(first, second);
-  const assigned = first.flatMap((shard) => Object.keys(shard.classes));
+  const assigned = first.flatMap((shard) => Object.keys(shard.methods));
   assert.equal(new Set(assigned).size, assigned.length);
   assert.deepEqual(assigned.sort(), [...counts.keys()].sort());
   assert.equal(first.reduce((sum, shard) => sum + shard.testCount, 0),
@@ -127,7 +130,7 @@ test('shard assignment is deterministic, complete and count-balanced', () => {
   assert.ok(Math.max(...totals) - Math.min(...totals) <= 5);
   for (const shard of first) {
     assert.equal(shard.testCount,
-      Object.values(shard.classes).reduce((left, right) => left + right, 0));
+      Object.values(shard.methods).reduce((left, right) => left + right, 0));
   }
 });
 
@@ -140,16 +143,17 @@ test('discovery parsing strips theory arguments and counts duplicate display nam
     '  Lexarbor.Domain.Tests.Beta.Nested.Other(value: 1, text: "a, b")',
     'Discovered 4 tests.',
   ].join('\n');
-  const counts = parseDiscoveredClasses(output, 'Lexarbor.Domain.Tests');
+  const counts = parseDiscoveredMethods(output, 'Lexarbor.Domain.Tests');
   assert.deepEqual([...counts.entries()], [
-    ['Lexarbor.Domain.Tests.Alpha', 3],
-    ['Lexarbor.Domain.Tests.Beta.Nested', 1],
+    ['Lexarbor.Domain.Tests.Alpha.Plain', 1],
+    ['Lexarbor.Domain.Tests.Alpha.Theory', 2],
+    ['Lexarbor.Domain.Tests.Beta.Nested.Other', 1],
   ]);
 });
 
 test('discovery parsing rejects empty or unqualified input', () => {
-  assert.throws(() => parseDiscoveredClasses('Discovered 0 tests.', 'Lexarbor.Domain.Tests'));
-  assert.throws(() => parseDiscoveredClasses(
+  assert.throws(() => parseDiscoveredMethods('Discovered 0 tests.', 'Lexarbor.Domain.Tests'));
+  assert.throws(() => parseDiscoveredMethods(
     '  Lexarbor.Domain.Tests.OnlyMethod', 'Lexarbor.Domain.Tests'));
 });
 
@@ -162,6 +166,27 @@ test('complete passing shards verify against the expected total', () => {
     const { shardTotals, totals } = verify(directory, 2, 8);
     assert.deepEqual(shardTotals, [5, 3]);
     assert.equal(totals.total, 8);
+  });
+});
+
+test('methods from the same class may run on different shards', () => {
+  const distributions = [
+    {
+      [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha.First': 1 },
+      [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta.First': 1 },
+    },
+    {
+      [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha.Second': 2 },
+      [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta.Second': 1 },
+    },
+  ];
+  withTemporaryDirectory((directory) => {
+    writeReport(directory, distributions);
+    const result = runVerifier(directory, 2, 5);
+    assert.equal(result.status, 0, result.stderr);
+    const { shardTotals, totals } = verify(directory, 2, 5);
+    assert.deepEqual(shardTotals, [2, 3]);
+    assert.equal(totals.total, 5);
   });
 });
 
@@ -183,15 +208,15 @@ test('wrong totals, missing coverage and missing shard fail', () => {
   });
 });
 
-test('duplicate classes across shards fail', () => {
+test('duplicate methods across shards fail', () => {
   const duplicate = [
     {
-      [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha': 1 },
-      [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta': 1 },
+      [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha.First': 1 },
+      [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta.First': 1 },
     },
     {
-      [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha': 1 },
-      [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta': 1 },
+      [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha.First': 1 },
+      [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta.First': 1 },
     },
   ];
   withTemporaryDirectory((directory) => {
@@ -200,17 +225,39 @@ test('duplicate classes across shards fail', () => {
   });
 });
 
+test('TRX method counts must match even when class totals agree', () => {
+  const distributions = [{
+    [PROJECTS[0]]: {
+      'Lexarbor.Domain.Tests.Alpha.First': 1,
+      'Lexarbor.Domain.Tests.Alpha.Second': 1,
+    },
+    [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta.First': 1 },
+  }];
+  withTemporaryDirectory((directory) => {
+    writeReport(directory, distributions);
+    fs.writeFileSync(
+      path.join(directory, 'shard-1', PROJECTS[0], 'results.trx'),
+      buildTrx([
+        ['Lexarbor.Domain.Tests.Alpha', 'First', 'Passed'],
+        ['Lexarbor.Domain.Tests.Alpha', 'First', 'Passed'],
+        ['Lexarbor.Service.Tests.Beta', 'First', 'Passed'],
+      ]),
+    );
+    assert.throws(() => verify(directory, 1, 3), InvalidReport);
+  });
+});
+
 test('failed, skipped and extra tests fail', () => {
   const distributions = [{
-    [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha': 1 },
-    [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta': 1 },
+    [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha.First': 1 },
+    [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta.First': 1 },
   }];
   const cases = [
-    ['failed outcome', buildTrx([['Lexarbor.Service.Tests.Beta', 'Beta.Test0', 'Failed']])],
-    ['skipped outcome', buildTrx([['Lexarbor.Service.Tests.Beta', 'Beta.Test0', 'NotExecuted']])],
+    ['failed outcome', buildTrx([['Lexarbor.Service.Tests.Beta', 'First', 'Failed']])],
+    ['skipped outcome', buildTrx([['Lexarbor.Service.Tests.Beta', 'First', 'NotExecuted']])],
     ['unassigned test', buildTrx([
-      ['Lexarbor.Service.Tests.Beta', 'Beta.Test0', 'Passed'],
-      ['Lexarbor.Service.Tests.Extra', 'Extra.Test0', 'Passed'],
+      ['Lexarbor.Service.Tests.Beta', 'First', 'Passed'],
+      ['Lexarbor.Service.Tests.Extra', 'Second', 'Passed'],
     ])],
   ];
   for (const [label, trx] of cases) {
@@ -224,8 +271,8 @@ test('failed, skipped and extra tests fail', () => {
 
 test('bad counters, malformed XML and discovery total mismatches fail', () => {
   const distributions = [{
-    [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha': 1 },
-    [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta': 1 },
+    [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha.First': 1 },
+    [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta.First': 1 },
   }];
   withTemporaryDirectory((directory) => {
     writeReport(directory, distributions);
@@ -252,8 +299,8 @@ test('invalid reports never echo raw values or stack traces', () => {
   const canary = 'SYNTHETIC_SECRET_VALUE';
   withTemporaryDirectory((directory) => {
     writeReport(directory, [{
-      [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha': 1 },
-      [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta': 1 },
+      [PROJECTS[0]]: { 'Lexarbor.Domain.Tests.Alpha.First': 1 },
+      [PROJECTS[1]]: { 'Lexarbor.Service.Tests.Beta.First': 1 },
     }]);
     fs.writeFileSync(
       path.join(directory, 'shard-1', PROJECTS[1], 'results.trx'),
@@ -268,24 +315,24 @@ test('invalid reports never echo raw values or stack traces', () => {
 });
 
 
-test('shard assignment balances measured class weight before test count', () => {
+test('shard assignment balances measured method weight before test count', () => {
   const counts = new Map([
-    ['Ns.Heavy', 3],
-    ['Ns.Other', 2],
-    ['Ns.Light', 4],
+    ['Ns.Tests.Heavy.First', 3],
+    ['Ns.Tests.Other.First', 2],
+    ['Ns.Tests.Light.First', 4],
   ]);
   const weights = new Map([
-    ['Ns.Heavy', 1000],
-    ['Ns.Other', 1000],
-    ['Ns.Light', 100],
+    ['Ns.Tests.Heavy.First', 1000],
+    ['Ns.Tests.Other.First', 1000],
+    ['Ns.Tests.Light.First', 100],
   ]);
   const first = assignShards(counts, 2, weights);
   const second = assignShards(counts, 2, weights);
   assert.deepEqual(first, second);
-  const assigned = first.flatMap((shard) => Object.keys(shard.classes));
+  const assigned = first.flatMap((shard) => Object.keys(shard.methods));
   assert.deepEqual(assigned.sort(), [...counts.keys()].sort());
-  const heavyShard = first.findIndex((shard) => 'Ns.Heavy' in shard.classes);
-  const otherShard = first.findIndex((shard) => 'Ns.Other' in shard.classes);
+  const heavyShard = first.findIndex((shard) => 'Ns.Tests.Heavy.First' in shard.methods);
+  const otherShard = first.findIndex((shard) => 'Ns.Tests.Other.First' in shard.methods);
   assert.notEqual(heavyShard, otherShard);
   assert.equal(first.reduce((sum, shard) => sum + shard.testCount, 0), 9);
   assert.equal(first.reduce((sum, shard) => sum + shard.weightMs, 0), 2100);
@@ -293,14 +340,14 @@ test('shard assignment balances measured class weight before test count', () => 
   assert.ok(Math.max(...weightsByShard) - Math.min(...weightsByShard) <= 100);
 });
 
-test('unlisted classes fall back to a per-test duration estimate', () => {
+test('unlisted methods fall back to a per-test duration estimate', () => {
   const counts = new Map([
-    ['Ns.Known', 2],
-    ['Ns.Unknown', 3],
+    ['Ns.Known.Test', 2],
+    ['Ns.Unknown.Test', 3],
   ]);
-  const shards = assignShards(counts, 2, new Map([['Ns.Known', 5000]]));
-  const known = shards.find((shard) => 'Ns.Known' in shard.classes);
-  const unknown = shards.find((shard) => 'Ns.Unknown' in shard.classes);
+  const shards = assignShards(counts, 2, new Map([['Ns.Known.Test', 5000]]));
+  const known = shards.find((shard) => 'Ns.Known.Test' in shard.methods);
+  const unknown = shards.find((shard) => 'Ns.Unknown.Test' in shard.methods);
   assert.equal(known.weightMs, 5000);
   assert.equal(unknown.weightMs, 3 * DEFAULT_WEIGHT_PER_TEST_MS);
   const unweighted = assignShards(counts, 2);
@@ -308,14 +355,16 @@ test('unlisted classes fall back to a per-test duration estimate', () => {
     5 * DEFAULT_WEIGHT_PER_TEST_MS);
 });
 
-test('committed shard weights cover only backend test classes with positive durations', () => {
+test('committed shard weights cover only backend test methods with positive durations', () => {
   const file = fileURLToPath(new URL('./backend-test-shard-weights.json', import.meta.url));
   const weights = loadShardWeights(file);
   assert.ok(weights.size > 0);
-  for (const [className, value] of weights) {
-    assert.ok(className.startsWith('Lexarbor.Domain.Tests.')
-      || className.startsWith('Lexarbor.Service.Tests.'), className);
-    assert.ok(Number.isFinite(value) && value > 0, className);
+  for (const [methodName, value] of weights) {
+    const prefix = methodName.startsWith('Lexarbor.Domain.Tests.') ? 'Lexarbor.Domain.Tests.'
+      : methodName.startsWith('Lexarbor.Service.Tests.') ? 'Lexarbor.Service.Tests.' : null;
+    assert.ok(prefix !== null, methodName);
+    assert.ok(methodName.slice(prefix.length).includes('.'), methodName);
+    assert.ok(Number.isFinite(value) && value > 0, methodName);
   }
 });
 
