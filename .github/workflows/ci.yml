@@ -104,12 +104,14 @@ jobs:
       - name: Build
         run: dotnet build Lexarbor.sln --configuration Release --no-restore
 
-      # The shard script discovers test classes from both projects without
-      # starting a database, assigns whole classes deterministically by test
-      # count, and runs only this shard's classes. Arguments after `--` go to
-      # Microsoft.Testing.Platform, which replaces the VSTest --logger/--collect
-      # options. Report file names are left at their defaults so the two test
-      # projects do not overwrite each other's output.
+      # The shard script discovers test classes and methods from both projects
+      # without starting a database, splits the heaviest classes into method
+      # entries, assigns classes and methods deterministically with the duration
+      # weights in backend_test_shard_weights.json, and runs only this shard's
+      # entries. Arguments after `--` go to Microsoft.Testing.Platform, which
+      # replaces the VSTest --logger/--collect options. Report file names are
+      # left at their defaults so the two test projects do not overwrite each
+      # other's output.
       - name: Test shard with coverage
         run: >-
           node .github/scripts/run_backend_test_shard.mjs
@@ -338,8 +340,29 @@ jobs:
       - name: Check out repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Build the Linux AMD64 image through Buildx so the same builder keeps its
+      # cache for the multi-platform check below; a plain docker build followed
+      # by a second buildx build rebuilt the whole Dockerfile twice. The loaded
+      # image is still a normal local image for the startup checks and the Trivy
+      # scan. Provenance is disabled for this local-only load.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Build image
-        run: docker build --build-arg APP_VERSION="$APP_VERSION" --build-arg APP_REVISION="$APP_REVISION" --build-arg APP_CHANNEL="$APP_CHANNEL" -t lexarbor:ci .
+        run: >-
+          docker buildx build
+          --platform linux/amd64
+          --load
+          --provenance=false
+          --file Dockerfile
+          --build-arg APP_VERSION=$APP_VERSION
+          --build-arg APP_REVISION=$APP_REVISION
+          --build-arg APP_CHANNEL=$APP_CHANNEL
+          --tag lexarbor:ci
+          .
 
       - name: Test startup and persistent files
         run: bash .github/scripts/test-container.sh lexarbor:ci "$APP_VERSION" "$APP_REVISION" "$APP_CHANNEL"
@@ -357,15 +380,9 @@ jobs:
       # The release workflow publishes linux/amd64 and linux/arm64, and a tag is
       # the first moment ARM64 would otherwise be built at all. The Dockerfile
       # pins both build stages to the build platform, so the ARM64 leg is only
-      # the runtime stage and this check stays cheap. It runs last because the
-      # steps above give the faster signal, and it cannot load a multi-platform
-      # result into the daemon, so nothing is exported.
-      - name: Set up QEMU
-        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-
+      # the runtime stage and this check stays cheap. It reuses the builder's
+      # cache from the AMD64 build above, and because a multi-platform result
+      # cannot be loaded into the daemon, nothing is exported.
       - name: Build multi-platform image
         run: >-
           docker buildx build
