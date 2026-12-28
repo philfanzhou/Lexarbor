@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Verify that backend test shards cover every discovered test exactly once and
-// that every shard passed with coverage matching the expected total.
+// Verify that backend test shards cover every discovered test method exactly once
+// and that every shard passed with coverage matching the expected total.
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -118,17 +118,17 @@ export function readTrx(file) {
     const id = unit.attributes.id;
     const methods = findElements(unit.content ?? '', 'TestMethod');
     if (!id || definitions.has(id) || methods.length === 0
-        || !methods[0].attributes.className) {
+        || !methods[0].attributes.className || !methods[0].attributes.name) {
       throw new InvalidReport();
     }
-    definitions.set(id, methods[0].attributes.className);
+    definitions.set(id, `${methods[0].attributes.className}.${methods[0].attributes.name}`);
   }
   const results = findElements(xml, 'UnitTestResult');
   if (results.length === 0 || definitions.size !== results.length) {
     throw new InvalidReport();
   }
   const seen = new Set();
-  const classCounts = new Map();
+  const methodCounts = new Map();
   let passed = 0;
   for (const result of results) {
     const id = result.attributes.testId;
@@ -137,8 +137,8 @@ export function readTrx(file) {
       throw new InvalidReport();
     }
     seen.add(id);
-    const className = definitions.get(id);
-    classCounts.set(className, (classCounts.get(className) ?? 0) + 1);
+    const methodName = definitions.get(id);
+    methodCounts.set(methodName, (methodCounts.get(methodName) ?? 0) + 1);
     passed += 1;
   }
   const summaries = findElements(xml, 'ResultSummary');
@@ -158,7 +158,7 @@ export function readTrx(file) {
       || totals.passed !== passed || totals.failed !== 0 || totals.notExecuted !== 0) {
     throw new InvalidReport();
   }
-  return { classCounts, totals };
+  return { methodCounts, totals };
 }
 
 export function verifyCoverage(file) {
@@ -192,11 +192,12 @@ export function verify(resultsDirectory, shardCount, expectedTotal) {
   }
   const shardEntries = entries
     .filter((entry) => entry.isDirectory() && entry.name.startsWith('shard-'))
-    .map((entry) => entry.name)
-    .sort();
+    .map((entry) => entry.name);
   const expectedEntries = Array.from({ length: shardCount }, (_, index) => `shard-${index + 1}`);
+  const shardSet = new Set(shardEntries);
   if (shardEntries.length !== expectedEntries.length
-      || shardEntries.some((name, index) => name !== expectedEntries[index])) {
+      || shardSet.size !== expectedEntries.length
+      || expectedEntries.some((name) => !shardSet.has(name))) {
     throw new InvalidReport('shard directories do not match the expected shard count');
   }
 
@@ -225,21 +226,21 @@ export function verify(resultsDirectory, shardCount, expectedTotal) {
     let shardTotal = 0;
     for (const project of PROJECTS) {
       const entry = projects[project];
-      const classes = entry && typeof entry === 'object' && !Array.isArray(entry)
-        && entry.classes && typeof entry.classes === 'object' && !Array.isArray(entry.classes)
-        ? entry.classes : null;
-      if (!classes || Object.keys(classes).length === 0) {
-        throw new InvalidReport(`shard ${index} ${project} has no assigned classes`);
+      const methods = entry && typeof entry === 'object' && !Array.isArray(entry)
+        && entry.methods && typeof entry.methods === 'object' && !Array.isArray(entry.methods)
+        ? entry.methods : null;
+      if (!methods || Object.keys(methods).length === 0) {
+        throw new InvalidReport(`shard ${index} ${project} has no assigned methods`);
       }
       const normalized = new Map();
       let manifestTotal = 0;
-      for (const [className, rawCount] of Object.entries(classes)) {
+      for (const [methodName, rawCount] of Object.entries(methods)) {
         const count = parseInteger(rawCount);
-        if (count === 0 || assigned.get(project).has(className)) {
-          throw new InvalidReport(`shard ${index} ${project} class is empty or assigned twice`);
+        if (count === 0 || assigned.get(project).has(methodName)) {
+          throw new InvalidReport(`shard ${index} ${project} method is empty or assigned twice`);
         }
-        assigned.get(project).set(className, count);
-        normalized.set(className, count);
+        assigned.get(project).set(methodName, count);
+        normalized.set(methodName, count);
         manifestTotal += count;
       }
       if (manifestTotal === 0 || manifestTotal !== parseInteger(entry.test_count)) {
@@ -263,13 +264,13 @@ export function verify(resultsDirectory, shardCount, expectedTotal) {
       for (const coverageFile of coverageFiles) {
         verifyCoverage(path.join(projectDirectory, coverageFile));
       }
-      const { classCounts, totals } = readTrx(path.join(projectDirectory, trxFiles[0]));
-      if (classCounts.size !== normalized.size) {
-        throw new InvalidReport(`shard ${index} ${project} TRX tests do not match the assigned classes`);
+      const { methodCounts, totals } = readTrx(path.join(projectDirectory, trxFiles[0]));
+      if (methodCounts.size !== normalized.size) {
+        throw new InvalidReport(`shard ${index} ${project} TRX tests do not match the assigned methods`);
       }
-      for (const [className, count] of normalized) {
-        if (classCounts.get(className) !== count) {
-          throw new InvalidReport(`shard ${index} ${project} TRX tests do not match the assigned classes`);
+      for (const [methodName, count] of normalized) {
+        if (methodCounts.get(methodName) !== count) {
+          throw new InvalidReport(`shard ${index} ${project} TRX tests do not match the assigned methods`);
         }
       }
       for (const key of Object.keys(aggregate)) {
