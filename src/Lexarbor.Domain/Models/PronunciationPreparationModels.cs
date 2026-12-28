@@ -5,7 +5,7 @@ namespace Lexarbor.Domain.Models;
 public sealed record PronunciationMeaningContext(AudioMeaningInput Meaning, IReadOnlyList<string?> PositionKinds);
 public sealed record PronunciationPreparationRequest(AudioWordInput Word, AudioMeaningInput? TargetMeaning,
     AudioLocale Locale, EnrichmentInputVersion InputVersion, IReadOnlyList<PronunciationMeaningContext> Meanings,
-    int PreviousFailures = 0, string? PreviousError = null);
+    int PreviousFailures = 0, string? PreviousError = null, bool ReviewedDefaultPhonetic = false);
 
 public enum PronunciationPreparationOutcome
 {
@@ -13,7 +13,7 @@ public enum PronunciationPreparationOutcome
 }
 
 public sealed record PronunciationPreparationDispatch(EnrichmentInputVersion InputVersion, string ConfigurationVersion);
-public enum PronunciationControl { Instructions, Ipa }
+public enum PronunciationControl { Instructions, Ipa, Natural }
 
 // Server-only validated preparation output, not an API DTO. Content uses the
 // existing bounded persistence plan. RequiredPhonetic is a mandatory TTS
@@ -22,6 +22,8 @@ public enum PronunciationControl { Instructions, Ipa }
 // express. Never use the headword as fallback when preparation has no plan.
 // Ipa mode means SpeechPhonetic covers the complete spoken target and is the
 // entire hint, with no additional directions. It never grants field permission.
+// Natural is selected locally for an unconstrained Turbo target. A generated
+// catalog transcription still belongs to the versioned input, never the hint.
 // Recovery must preserve this envelope, not only Content.
 public sealed record PreparedPronunciation(EnrichmentPlan Content, AudioGenerationInput Input,
     EnrichmentInputVersion InputVersion, string ConfigurationVersion, string EntryKind,

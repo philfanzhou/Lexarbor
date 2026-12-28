@@ -39,8 +39,21 @@ public sealed class EnrichmentExecutionRepository(VocabularyDbContext context, I
             positions.Where(position => position.MeaningId == row.Id).Select(position => position.EntryKind).ToArray())).ToArray();
         var own = await context.VocabularyAudioBindings.AsNoTracking().Where(row => row.WordId == target.WordId
             && row.MeaningId == target.MeaningId && row.Locale == target.Locale).Select(row => row.AssetId).SingleOrDefaultAsync(token);
+        // Only an unchanged, newly created review result can identify a default as machine supplied.
+        // Imports, manual edits and unknown provenance keep their pronunciation constraints.
+        var phonetic = target.Locale == AudioLocale.EnGb ? word.PhoneticUk : word.PhoneticUs;
+        var reviewed = target.Step == EnrichmentStep.Prepare && target.MeaningId == null && meanings.Length == 1
+            && word.CreatedAt == word.UpdatedAt && !string.IsNullOrWhiteSpace(phonetic)
+            && await (from submission in context.MeaningSubmissions
+                      join review in context.MeaningSubmissionAiReviews on submission.Id equals review.SubmissionId
+                      where submission.NormalizedWord == word.NormalizedWord && submission.ResultWordId == word.Id
+                          && submission.ResultMeaningId == ids[0] && submission.ReviewerKind == "ai" && review.Applied
+                          && review.ReviewedAtUnixMs <= word.CreatedAt.ToUnixTimeMilliseconds()
+                          && (target.Locale == AudioLocale.EnGb ? review.PhoneticUk : review.PhoneticUs) == phonetic
+                      select review.Id).AnyAsync(token);
         return new(new(new(word.Id, word.Word, word.PhoneticUk, word.PhoneticUs),
-            target.MeaningId == null ? null : contexts.Single().Meaning, target.Locale!.Value, input, contexts), own);
+            target.MeaningId == null ? null : contexts.Single().Meaning, target.Locale!.Value, input, contexts,
+            ReviewedDefaultPhonetic: reviewed), own);
     }
 
     public async Task<EnrichmentFieldCommit?> CommitFieldsAsync(EnrichmentExecutionGuard guard, EnrichmentPlan plan,
@@ -96,7 +109,8 @@ public sealed class EnrichmentExecutionRepository(VocabularyDbContext context, I
                     {
                         Input = input,
                         InputVersion = advanced.Input,
-                        RequiredPhonetic = string.IsNullOrWhiteSpace(input.Phonetic) ? null : input.Phonetic.Trim(),
+                        RequiredPhonetic = metadata.Control == PronunciationControl.Natural || string.IsNullOrWhiteSpace(input.Phonetic)
+                            ? null : input.Phonetic.Trim(),
                         ConflictingMeaningIds = conflicts
                     }
                 };

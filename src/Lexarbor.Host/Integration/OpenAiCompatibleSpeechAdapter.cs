@@ -11,7 +11,7 @@ internal static class OpenAiCompatibleSpeechAdapter
 
     public static byte[]? Request(PreparedPronunciation plan, EnrichmentClientSettings settings, EnrichmentVoiceSettings voice)
     {
-        if (!SpeechProviderCapabilities.OfficialOpenAi(settings.Endpoint) || !SpeechProviderCapabilities.OpenAiText(settings.Model)
+        if (plan.Control == PronunciationControl.Natural || !SpeechProviderCapabilities.OfficialOpenAi(settings.Endpoint) || !SpeechProviderCapabilities.OpenAiText(settings.Model)
             || voice.Speed is not (>= 0.25m and <= 4m)) return null;
         var controlled = voice.Style.Length > 0 || plan.RequiredPhonetic != null || !string.IsNullOrWhiteSpace(plan.Content.PronunciationHint);
         if (controlled && !SpeechProviderCapabilities.OpenAiInstructions(settings.Model)) return null;

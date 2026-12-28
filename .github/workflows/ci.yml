@@ -156,13 +156,13 @@ jobs:
 
       # Fails closed unless all ten shards produced passing TRX and Cobertura
       # files whose assigned methods and test counts add up to the full
-      # 3007-test baseline. A filter that misses tests makes the job fail.
+      # 3027-test baseline. A filter that misses tests makes the job fail.
       - name: Verify every discovered test ran exactly once
         if: always()
         run: >-
           node .github/scripts/verify_backend_test_shards.mjs TestResults
           --shards 10
-          --expected-total 3007
+          --expected-total 3027
 
       - name: Write test summary
         if: always()

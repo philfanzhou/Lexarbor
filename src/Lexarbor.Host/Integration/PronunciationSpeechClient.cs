@@ -118,11 +118,12 @@ public sealed class PronunciationSpeechClient(IHttpClientFactory clients, Enrich
         && Bounded(plan.ConfigurationVersion, 128) && Bounded(plan.ClassificationBasis, 512) && plan.EntryKind is "word" or "phrase"
         && Optional(plan.RequiredPhonetic, 512) && Optional(plan.Content.Phonetic, 512) && Optional(plan.Content.PronunciationHint, 2048)
         && Optional(plan.SpeechPhonetic, 512) && Enum.IsDefined(plan.Control)
-        && (plan.Control == PronunciationControl.Instructions ? plan.SpeechPhonetic == null
+        && (plan.Control == PronunciationControl.Natural ? NaturalPronunciation.Valid(plan)
+            : plan.Control == PronunciationControl.Instructions ? plan.SpeechPhonetic == null
             : Bounded(plan.SpeechPhonetic, 512) && plan.Content.PronunciationHint == plan.SpeechPhonetic
                 && (Clean(plan.RequiredPhonetic) == null || PronunciationPhonetics.Allows(plan.RequiredPhonetic!, plan.SpeechPhonetic!))
                 && (Clean(plan.Content.Phonetic) == null || PronunciationPhonetics.Allows(plan.Content.Phonetic!, plan.SpeechPhonetic!)))
-        && Clean(plan.RequiredPhonetic) == Clean(plan.Input.Phonetic)
+        && (plan.Control == PronunciationControl.Natural || Clean(plan.RequiredPhonetic) == Clean(plan.Input.Phonetic))
         && (Clean(plan.RequiredPhonetic) == null || Clean(plan.Content.Phonetic) == null
             || (plan.Control == PronunciationControl.Ipa
                 ? PronunciationPhonetics.Allows(plan.Content.Phonetic!, plan.SpeechPhonetic!)

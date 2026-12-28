@@ -384,7 +384,8 @@ ignore-pronunciation switch. Unsupported combinations must stop safely in the
 provider adapter rather than send an unconstrained request.
 The [speech support matrix](Audio.md#speech-adapters) names the implemented models,
 endpoint restrictions, pronunciation modes and provider-specific speed ranges.
-MiniMax requires a validated complete-target IPA plan; OpenAI-compatible service
+MiniMax accepts a validated complete-target IPA plan or an eligible
+[natural Turbo plan](Audio.md#pronunciation-preparation). OpenAI-compatible service
 names alone never grant instruction support. Saving these settings still performs
 no supplier probe. The hosted scheduler uses the adapters only for enabled,
 configured targets.

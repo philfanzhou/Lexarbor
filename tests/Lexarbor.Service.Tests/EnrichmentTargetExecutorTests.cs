@@ -28,6 +28,36 @@ public sealed partial class EnrichmentTargetExecutorTests
     private static EnrichmentRound Round(EnrichmentTask task) => task.Rounds.Single(round => round.Number == task.CurrentRound);
 
     [Theory]
+    [InlineData("high crop yield", "phrase", 0)]
+    [InlineData("walk", "word", 1)]
+    public async Task TurboNaturalPlanSurvivesFieldCommitAndRestart(string text, string kind, int textCalls)
+    {
+        await using var f = await Fixture.Create(native: true);
+        await f.Publish(new() { ["Enrichment:Tts:Model"] = "speech-2.8-turbo" });
+        await f.Db.Vocabularies.ExecuteUpdateAsync(s => s.SetProperty(w => w.Word, text), Ct);
+        await f.Db.VocabularyMeaningUnits.ExecuteUpdateAsync(s => s.SetProperty(m => m.EntryKind, kind), Ct);
+        f.Http.SpokenText = text;
+        f.Http.Phonetic = "wɔːk";
+        var prepare = (await f.Run(Key(EnrichmentStep.Prepare)))!;
+        Assert.Equal(EnrichmentState.Succeeded, Round(prepare).State);
+        Assert.Equal(textCalls, Round(prepare).RequestCount);
+        var saved = Round(prepare).Plan!.Preparation!;
+        Assert.Equal(PronunciationControl.Natural, saved.Control);
+        Assert.Null(saved.RequiredPhonetic);
+        Assert.Equal(kind == "phrase" ? null : "wɔːk", saved.Input.Phonetic);
+        await using var restarted = f.Open();
+        var executor = f.ExecutorFor(restarted, new EnrichmentTaskRepository(restarted, f.Clock));
+        var audio = (await executor.ExecuteAsync((await f.Ensure(Key())).Id, "restart", Ct))!;
+        Assert.Equal(EnrichmentState.Succeeded, Round(audio).State);
+        await executor.ExecuteAsync(audio.Id, "again", Ct);
+        Assert.Equal(textCalls, f.Http.TextCalls);
+        Assert.Equal(1, f.Http.SpeechCalls);
+        Assert.Equal(text, f.Http.SpeechText);
+        Assert.Null(f.Http.SpeechTone);
+        Assert.Equal(1, f.Store.Puts);
+    }
+
+    [Theory]
     [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]
@@ -798,17 +828,18 @@ public sealed partial class EnrichmentTargetExecutorTests
                 var body = JsonNode.Parse(await message.Content!.ReadAsStringAsync(token))!;
                 var request = JsonNode.Parse(body["messages"]![1]!["content"]!.GetValue<string>())!;
                 var required = request["requiredPhonetic"]?.GetValue<string>();
+                var natural = request["speech"]?["requiredControl"]?.GetValue<string>() == "natural";
                 var plan = new
                 {
                     certain = PlanOutcome != "uncertain",
                     entryKind = Kind,
                     classificationBasis = "Fixture classification",
                     spokenText = SpokenText,
-                    pronunciationHint = Ipa ? Phonetic : "Use the requested reading.",
+                    pronunciationHint = natural ? null : Ipa ? Phonetic : "Use the requested reading.",
                     requiredPhonetic = required,
                     phonetic = OmitPhonetic ? null : Phonetic,
                     partsOfSpeech = (new[] { new { meaningId = "meaning", partOfSpeech = "v." } }).Where(_ => !OmitPartsOfSpeech).ToArray(),
-                    pronunciationControl = Ipa ? "ipa" : "instructions",
+                    pronunciationControl = natural ? "natural" : Ipa ? "ipa" : "instructions",
                     speechPhonetic = Ipa ? Phonetic : null
                 };
                 if (BeforeTextResponse != null) await BeforeTextResponse();
@@ -830,7 +861,7 @@ public sealed partial class EnrichmentTargetExecutorTests
             {
                 var body = JsonNode.Parse(await message.Content!.ReadAsStringAsync(token))!;
                 SpeechText = body["text"]!.GetValue<string>();
-                SpeechTone = body["pronunciation_dict"]!["tone"]![0]!.GetValue<string>();
+                SpeechTone = body["pronunciation_dict"]?["tone"]![0]!.GetValue<string>();
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { base_resp = new { status_code = 0 }, data = new { status = 2, audio = Convert.ToHexString(AudioBytes ?? Mp3) } }) };
             }
             return new(HttpStatusCode.OK) { Content = new ByteArrayContent(AudioBytes ?? Mp3) };
