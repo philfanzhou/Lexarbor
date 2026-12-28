@@ -29,7 +29,7 @@ public sealed class MeaningSubmissionAutoReviewRepository(VocabularyDbContext db
             row.LeaseUntilUnixMs = now + (long)leaseDuration.TotalMilliseconds;
             await db.SaveChangesAsync(token);
             db.Entry(row).State = EntityState.Detached;
-            return new(id, row.AttemptId, owner, row.Epoch);
+            return new(id, row.AttemptId, owner, row.Epoch, row.LastFailureCode == "invalid_response" && row.ValidatedReviewJson == null);
         }, token);
 
     public Task<bool> IsCurrentAsync(MeaningSubmissionReviewLease lease, CancellationToken token)

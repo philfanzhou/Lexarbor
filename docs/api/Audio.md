@@ -378,10 +378,26 @@ to the separate real-supplier listening acceptance; fixed HTTP fixtures do not p
 
 With audio enabled and that accent's TTS configured, preparation also validates the
 current adapter's request mapping without making a speech request. Its text-model
-request identifies the provider/model and required control mode; MiniMax requires
-whole-text IPA. An expanded template with human IPA that cannot safely be assigned
+request identifies the provider/model and required control mode. MiniMax uses
+whole-text IPA except for eligible Turbo targets below. An expanded template with human IPA that cannot safely be assigned
 to the changed text still stops. Native syntax checks remain enforced. When only
 fields are enabled, unavailable/unsupported TTS does not block independent field work.
+
+For `speech-2.8-turbo` on native MiniMax or New API, a validated `Natural` plan
+sends plain English and omits `pronunciation_dict`. This applies to simple lowercase
+words and phrases with at most one sense and no meaning-specific pronunciation.
+The planner still handles known heteronyms such as `record` and `lead`, names,
+ambiguous notation, and entries with multiple senses. A manual or unverified
+catalog IPA remains binding. A single reading from an applied automatic review
+can be treated as generated only when the new word is unedited and the recorded
+word, meaning and locale-specific IPA match.
+
+Eligible phrases and words with complete fields use a local plan without a text
+request. Missing word fields still go through the planner. A newly generated IPA
+can fill the catalog without entering the speech request. The planner must expand
+`sb.` and `sth.` to `somebody` and `something` in place for natural speech.
+The server checks the exact expansion, word order and absence of extra directions
+before dispatch. This policy leaves existing audio and the configured model unchanged.
 
 Requests and responses are limited to 64 KiB, including streamed responses without a
 length header. There are at most 100 meanings/position kinds and POS candidates;
@@ -500,13 +516,13 @@ Supported speech adapters and model combinations follow.
 
 | Provider and endpoint | Models | Pronunciation mapping and limits |
 |---|---|---|
-| `MiniMaxNative`, `https://api.minimax.io/v1` or `https://api.minimax.cn/v1` | `speech-2.8-hd` (default), `speech-2.8-turbo` | `POST <endpoint>/t2a_v2`, non-streaming hex MP3. Requires `Ipa` control; one `pronunciation_dict.tone` rule maps the complete `spokenText` to `(SpeechPhonetic)`. The hint contains exactly the same IPA, so no free-form direction is discarded. |
-| `MiniMaxViaNewAPI`, [explicit relay configuration](../development/Configuration.md#minimax-through-new-api) | `speech-2.8-hd`, `speech-2.8-turbo` | `POST <endpoint>/audio/speech` with `input`, `voice`, `speed` and `response_format=mp3`. The MiniMax channel merges `metadata` containing `pronunciation_dict`, `voice_setting`, `audio_setting`, `language_boost=English` and `output_format=hex`. The relay returns binary MP3, subject to the same size and audio checks as OpenAI. The complete-target IPA and speed rules match native MiniMax. |
+| `MiniMaxNative`, `https://api.minimax.io/v1` or `https://api.minimax.cn/v1` | `speech-2.8-hd` (default), `speech-2.8-turbo` | `POST <endpoint>/t2a_v2`, non-streaming hex MP3. In `Ipa` mode one `pronunciation_dict.tone` rule maps the complete `spokenText` to `(SpeechPhonetic)`. Eligible Turbo `Natural` plans omit the dictionary. |
+| `MiniMaxViaNewAPI`, [explicit relay configuration](../development/Configuration.md#minimax-through-new-api) | `speech-2.8-hd`, `speech-2.8-turbo` | `POST <endpoint>/audio/speech` with `input`, `voice`, `speed` and `response_format=mp3`. The MiniMax channel merges `metadata` containing the optional `pronunciation_dict`, `voice_setting`, `audio_setting`, `language_boost=English` and `output_format=hex`. The relay returns binary MP3, subject to the same size and audio checks as OpenAI. The same natural speech, IPA and speed rules apply as for native MiniMax. |
 | `OpenAICompatible`, exactly `https://api.openai.com/v1` | `gpt-4o-mini-tts`, `gpt-4o-mini-tts-2025-12-15` | `POST /v1/audio/speech`, binary MP3. `input` contains only prepared speech; `instructions` separately carries UK/US accent, required IPA, speech IPA and pronunciation hints. |
 | Same official OpenAI endpoint | `tts-1`, `tts-1-hd` | Plain text only. Any required IPA or pronunciation hint is unsupported and stops before HTTP. Current preparation normally supplies a hint, so these models generally cannot consume its plans. |
 | Other models, providers or endpoints | None implied | Safe rejection, even when a third-party model has an identical name. Compatibility of the route does not establish pronunciation capability. |
 
-MiniMax uses the normalized prepared text and the official dictionary replacement
+In IPA mode MiniMax uses the normalized prepared text and the official dictionary replacement
 syntax instead of reading pronunciation directions as text. One surrounding `/.../`
 or `[...]` IPA wrapper is removed for the native mapping. Native syntax delimiters,
 interjection tags, invalid IPA syntax, absent speech IPA and free-form instruction
@@ -677,7 +693,7 @@ key use the same normalized utterance. Original headwords, definitions and manua
 phonetic constraints are not rewritten. Invalid spelling/reading combinations
 report `text.pronunciation_text_mismatch` or `text.phonetic_constraint_mismatch`.
 
-For an unchanged target with exactly one complete catalog IPA reading, the server
+In IPA mode, for an unchanged target with exactly one complete catalog IPA reading, the server
 binds that reading directly to the validated spoken surface instead of trusting
 the model to copy it. A newly proposed default IPA similarly supplies one common
 reading for field publication and speech. Multiple distinct dictionary alternatives

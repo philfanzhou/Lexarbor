@@ -1661,7 +1661,8 @@ when model configuration and dependencies allow execution. Configure `https://ap
 supported official OpenAI base `https://api.openai.com/v1`, or opt into
 [MiniMax through New API](Configuration.md#minimax-through-new-api). Set each locale's voice
 and speed. See the [speech support matrix](../api/Audio.md#speech-adapters) before
-choosing a model: MiniMax uses complete-target IPA controls and accepts speed 0.5–2;
+choosing a model. MiniMax accepts speed 0.5–2 and uses complete-target IPA controls
+or [natural speech for eligible Turbo targets](../api/Audio.md#pronunciation-preparation).
 OpenAI instruction support is model-specific, and unknown compatible endpoints stop
 safely. The separate executor/scheduler must record calls, enforce failure budgets
 and publish audio under current execution authority. Fixed protocol tests do not

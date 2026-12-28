@@ -29,6 +29,7 @@ public sealed class AutomaticReviewBatchExecutor(IServiceScopeFactory scopes, En
         var failures = new Dictionary<string, string>(StringComparer.Ordinal);
         var response = new AiTextResult<AutomaticReviewResponse>("Ready", new Dictionary<string, AutomaticReviewResponse>());
         var clientSettings = new EnrichmentClientSettings(options.Endpoint!, options.Model!, options.ApiKey ?? "", options.TimeoutSeconds, options.Effort);
+        var instructions = AutomaticReviewClient.Instructions;
         using var operation = CancellationTokenSource.CreateLinkedTokenSource(token);
         using var watchStop = new CancellationTokenSource();
         var watch = WatchAsync(snapshot, operation, watchStop.Token);
@@ -40,17 +41,21 @@ public sealed class AutomaticReviewBatchExecutor(IServiceScopeFactory scopes, En
                 var lease = await repository.ClaimAsync(_owner, TimeSpan.FromSeconds(options.TimeoutSeconds + 60), operation.Token);
                 if (lease == null) break;
                 entries.Add(new(lease, null, null)); // The finally block owns every acquired lease, including failed reads.
+                // Release a retry behind fresh work without spending an attempt. When first, send it alone.
+                if (lease.RetryIndividually && entries.Any(e => e.Item != null)) break;
+                if (lease.RetryIndividually) instructions = AutomaticReviewClient.RecheckInstructions;
                 var saved = await repository.ReadValidatedAsync(lease, operation.Token);
                 var submission = saved == null ? await submissions.GetByIdAsync(lease.SubmissionId, operation.Token) : null;
                 var item = submission == null ? null : validator.BatchItem(submission, lease.AttemptId, options);
                 entries[^1] = new(lease, item, saved);
                 var planned = entries.Where(e => e.Item != null).Select(e => e.Item!).ToArray();
-                if (planned.Length > 0 && AiTextBatchClient.Body(clientSettings, AutomaticReviewClient.Instructions, planned).Length > AiTextBatchClient.MaximumBytes)
+                if (planned.Length > 0 && AiTextBatchClient.Body(clientSettings, instructions, planned).Length > AiTextBatchClient.MaximumBytes)
                 {
                     // Defer the last oversized member; never charge a request that was not sent.
                     entries[^1] = new(lease, null, saved, planned.Length == 1 ? "response_too_large" : null);
                     break;
                 }
+                if (lease.RetryIndividually) break;
             }
             var pending = entries.Where(e => e.Item != null).ToArray();
             if (pending.Length > 0)
@@ -62,7 +67,7 @@ public sealed class AutomaticReviewBatchExecutor(IServiceScopeFactory scopes, En
                 if (receipt != null)
                 {
                     var admitted = receipt.Members.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
-                    response = await client.SendAsync(clientSettings, AutomaticReviewClient.Instructions,
+                    response = await client.SendAsync(clientSettings, instructions,
                         pending.Where(e => admitted.Contains(e.Lease.AttemptId)).Select(e => e.Item!).ToArray(), operation.Token);
                     var valid = response.Items.Values.Count(r => r.Review != null);
                     var outcome = response.Outcome == "Ready" && valid != receipt.Members.Count ? "Partial" : response.Outcome;

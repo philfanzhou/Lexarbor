@@ -152,11 +152,11 @@ through the existing vocabulary editor. The administrator history tab below supp
 
 Only integration submissions are candidates. The successful submission commit
 emits a lossy wakeup; the response never waits for AI. Startup, lost wakeups, older
-pending rows and submissions during a disabled period are recovered from SQLite.
-Each scan claims at most 20 submissions, with one concurrent request and a five-second
-rescan. Claims use short serialized transactions with persistent attempt ID,
+pending rows and submissions during a disabled period are recovered from PostgreSQL.
+The batch worker claims up to six submissions per request and polls every five
+seconds when idle. Claims use short transactions with persistent attempt ID,
 owner, epoch and expiry; the provider request runs outside every database writer.
-Expiry is the captured request timeout plus 30 seconds. Final eligibility reads
+Batch leases expire after the captured request timeout plus 60 seconds. Final eligibility reads
 the current lease and pending state in the same result writer. Competing manual
 review and late owners cannot change an already reviewed submission. Every
 validated late result is permanently retained once with `applied=false`.
@@ -167,6 +167,16 @@ and always returns `definitionKept=false` with its comment. Reject preserves the
 proposal and exposes its reason. The prompt requires rejecting a misspelling with
 a likely intended spelling in the reason; no response field can replace the word
 or example. AI accuracy is not guaranteed.
+
+Automatic approval also checks for leftover arrows, teaching labels, blanks and
+unbalanced brackets. A comment suggesting a near spelling or reordered phrase,
+or a phrase revision that changes both grammar and meaning or moves the end of
+a Chinese gloss to its start, can indicate a transcription error. These checks
+are heuristics. The reviewer receives the proposal only and cannot see the photo.
+An unsafe approval stays pending with `invalid_response`. The batch worker retries
+that item alone with a fresh spelling and word-order check after the normal delay.
+Valid siblings proceed independently. Only an explicit reviewer decision can
+reject a submission. An administrator can resolve a persistently uncertain item.
 
 Failures keep pending and retry indefinitely: 8, 16, 32, 64, then 120 seconds
 between attempts, respecting a longer valid HTTP 429 Retry-After. There is no

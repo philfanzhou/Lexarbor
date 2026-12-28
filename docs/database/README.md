@@ -544,7 +544,8 @@ recovery path; this migration grants no authority to delete published objects.
 The single-target executor extends existing `plan_json` with optional internal
 `Preparation` metadata: original generation input, expected input version, opaque
 text version, entry kind/classification basis, mandatory human IPA, pronunciation
-control and whole-target speech IPA. The complete JSON still has the existing
+control and optional whole-target speech IPA. Turbo `Natural` plans retain the
+versioned input and omit speech IPA and hints. The complete JSON still has the existing
 16,384-character limit; no schema migration, backfill or public JSON field is added.
 Old plan JSON remains readable but cannot authorize TTS without fresh preparation.
 Speech IPA is not a catalog field candidate. Audio rounds use the stable text version

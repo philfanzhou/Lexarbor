@@ -14,7 +14,7 @@ internal static class MiniMaxSpeechAdapter
             || !SpeechProviderCapabilities.MiniMax(settings.Model) || voice.Speed is not (>= 0.5m and <= 2m)
             || plan.Content.SpokenText.IndexOfAny(['/', '(', ')', '<', '>', '[', ']']) >= 0) return null;
         var ipa = SpeechProviderCapabilities.NativeIpa(plan);
-        if (ipa == null) return null;
+        if (ipa == null && (settings.Model != "speech-2.8-turbo" || !NaturalPronunciation.Valid(plan))) return null;
         var spoken = PronunciationText.Normalize(plan.Content.SpokenText);
         var voiceSetting = new
         {
@@ -24,7 +24,7 @@ internal static class MiniMaxSpeechAdapter
             vol = voice.Volume,
             emotion = voice.Emotion.Length == 0 ? null : voice.Emotion
         };
-        var pronunciation = new { tone = new[] { spoken + "/(" + ipa + ")" } };
+        var pronunciation = ipa == null ? null : new { tone = new[] { spoken + "/(" + ipa + ")" } };
         var audio = new { format = "mp3", sample_rate = 32000, bitrate = 128000, channel = 1 };
         // New API merges metadata into its native MiniMax request, then decodes the hex response itself.
         object body = relay ? new

@@ -293,6 +293,12 @@ public sealed class VocabularyPhotoTraceTests : IAsyncDisposable
             Assert.True(request.Headers.Authorization?.Parameter == VisionKey);
             using var json = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
             Assert.Equal("vision-fixture", json.RootElement.GetProperty("model").GetString());
+            var instructions = json.RootElement.GetProperty("messages")[0].GetProperty("content").GetString();
+            Assert.Contains("Split synonyms", instructions);
+            Assert.Contains("take advice", instructions);
+            Assert.Contains("struck-out", instructions);
+            Assert.Contains("Preserve spelling and word order", instructions);
+            Assert.Contains("Never invent or translate", instructions);
             var image = json.RootElement.GetProperty("messages")[1].GetProperty("content")[1];
             Assert.Equal("image_url", image.GetProperty("type").GetString());
             var data = image.GetProperty("image_url").GetProperty("url").GetString();

@@ -67,9 +67,12 @@ internal static class SpeechProviderCapabilities
     {
         if (plan.Control != PronunciationControl.Ipa) return null;
         if (plan.RequiredPhonetic != null && !PronunciationText.SameSurface(plan.Input.Word, plan.Content.SpokenText)) return null;
-        var ipa = plan.SpeechPhonetic;
-        if (string.IsNullOrWhiteSpace(ipa)) return null;
-        ipa = PronunciationPhonetics.Concrete(ipa);
+        return ValidatedIpa(plan.SpeechPhonetic);
+    }
+
+    internal static string? ValidatedIpa(string? value)
+    {
+        var ipa = PronunciationPhonetics.Concrete(value);
         if (ipa == null) return null;
         return ipa.Length > 0 && ipa is not ("laughs" or "chuckle" or "coughs" or "clear-throat" or "groans" or "breath" or "pant" or "inhale" or "exhale" or "gasps" or "sniffs" or "sighs" or "snorts" or "burps" or "lip-smacking" or "humming" or "hissing" or "emm" or "sneezes")
             && Regex.IsMatch(ipa, @"\A[a-zæøðŋœθβχ\u0250-\u02FF\u0300-\u036F\u1D00-\u1D7F \u00A0.‿↗↘|‖]+\z", RegexOptions.CultureInvariant)

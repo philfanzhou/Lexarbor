@@ -2,7 +2,8 @@ using Lexarbor.Domain.Models;
 
 namespace Lexarbor.Domain.Repositories;
 
-public sealed record MeaningSubmissionReviewLease(string SubmissionId, string AttemptId, string Owner, long Epoch);
+public sealed record MeaningSubmissionReviewLease(string SubmissionId, string AttemptId, string Owner, long Epoch,
+    bool RetryIndividually = false);
 public sealed record MeaningSubmissionReviewBacklog(int PendingCount, string? LastFailureCode,
     DateTimeOffset? LastFailureAt, DateTimeOffset? NextAttemptAt);
 public sealed record AutomaticReviewStatus(bool Enabled, bool Paused, string? PauseCode,
