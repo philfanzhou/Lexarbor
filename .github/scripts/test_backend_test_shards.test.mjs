@@ -7,7 +7,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { assignShards, parseDiscoveredClasses } from './run_backend_test_shard.mjs';
+import {
+  DEFAULT_WEIGHT_PER_TEST_MS,
+  assignShards,
+  loadShardWeights,
+  parseDiscoveredClasses,
+} from './run_backend_test_shard.mjs';
 import { InvalidReport, verify } from './verify_backend_test_shards.mjs';
 
 const VERIFY = fileURLToPath(new URL('./verify_backend_test_shards.mjs', import.meta.url));
@@ -259,5 +264,79 @@ test('invalid reports never echo raw values or stack traces', () => {
     assert.match(result.stderr, /status=invalid/);
     assert.doesNotMatch(result.stdout + result.stderr, new RegExp(canary));
     assert.doesNotMatch(result.stdout + result.stderr, /verify_backend_test_shards\.mjs:/);
+  });
+});
+
+
+test('shard assignment balances measured class weight before test count', () => {
+  const counts = new Map([
+    ['Ns.Heavy', 3],
+    ['Ns.Other', 2],
+    ['Ns.Light', 4],
+  ]);
+  const weights = new Map([
+    ['Ns.Heavy', 1000],
+    ['Ns.Other', 1000],
+    ['Ns.Light', 100],
+  ]);
+  const first = assignShards(counts, 2, weights);
+  const second = assignShards(counts, 2, weights);
+  assert.deepEqual(first, second);
+  const assigned = first.flatMap((shard) => Object.keys(shard.classes));
+  assert.deepEqual(assigned.sort(), [...counts.keys()].sort());
+  const heavyShard = first.findIndex((shard) => 'Ns.Heavy' in shard.classes);
+  const otherShard = first.findIndex((shard) => 'Ns.Other' in shard.classes);
+  assert.notEqual(heavyShard, otherShard);
+  assert.equal(first.reduce((sum, shard) => sum + shard.testCount, 0), 9);
+  assert.equal(first.reduce((sum, shard) => sum + shard.weightMs, 0), 2100);
+  const weightsByShard = first.map((shard) => shard.weightMs);
+  assert.ok(Math.max(...weightsByShard) - Math.min(...weightsByShard) <= 100);
+});
+
+test('unlisted classes fall back to a per-test duration estimate', () => {
+  const counts = new Map([
+    ['Ns.Known', 2],
+    ['Ns.Unknown', 3],
+  ]);
+  const shards = assignShards(counts, 2, new Map([['Ns.Known', 5000]]));
+  const known = shards.find((shard) => 'Ns.Known' in shard.classes);
+  const unknown = shards.find((shard) => 'Ns.Unknown' in shard.classes);
+  assert.equal(known.weightMs, 5000);
+  assert.equal(unknown.weightMs, 3 * DEFAULT_WEIGHT_PER_TEST_MS);
+  const unweighted = assignShards(counts, 2);
+  assert.equal(unweighted.reduce((sum, shard) => sum + shard.weightMs, 0),
+    5 * DEFAULT_WEIGHT_PER_TEST_MS);
+});
+
+test('committed shard weights cover only backend test classes with positive durations', () => {
+  const file = fileURLToPath(new URL('./backend-test-shard-weights.json', import.meta.url));
+  const weights = loadShardWeights(file);
+  assert.ok(weights.size > 0);
+  for (const [className, value] of weights) {
+    assert.ok(className.startsWith('Lexarbor.Domain.Tests.')
+      || className.startsWith('Lexarbor.Service.Tests.'), className);
+    assert.ok(Number.isFinite(value) && value > 0, className);
+  }
+});
+
+test('shard weight loading rejects missing, malformed and non-positive entries', () => {
+  withTemporaryDirectory((directory) => {
+    const cases = [
+      ['missing file', null],
+      ['malformed json', '{'],
+      ['array', '[]'],
+      ['empty object', '{}'],
+      ['zero value', '{"Ns.Alpha": 0}'],
+      ['negative value', '{"Ns.Alpha": -1}'],
+      ['string value', '{"Ns.Alpha": "5"}'],
+      ['null value', '{"Ns.Alpha": null}'],
+    ];
+    for (const [label, content] of cases) {
+      const file = path.join(directory, `${label.replace(/\s+/g, '-')}.json`);
+      if (content !== null) {
+        fs.writeFileSync(file, content);
+      }
+      assert.throws(() => loadShardWeights(file), /shard weights|shard weight/i, label);
+    }
   });
 });
