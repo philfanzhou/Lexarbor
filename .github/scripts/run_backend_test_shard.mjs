@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Discover test classes from both projects, assign whole classes to deterministic
-// shards balanced by test count, and run only this shard's classes. Each project
-// runs in its own process, so every shard gets its own PostgreSQL container and
-// its own database-creation lock without changing any test code.
+// shards balanced by measured class duration (falling back to a per-test estimate),
+// and run only this shard's classes. Each project runs in its own process, so every
+// shard gets its own PostgreSQL container and its own database-creation lock without
+// changing any test code.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -23,6 +24,41 @@ export const PROJECTS = [
 ];
 const USAGE = 'usage: run_backend_test_shard.mjs --shard <n> --shards <count> '
   + '--results-directory <dir> [--configuration Release]';
+
+export const DEFAULT_WEIGHT_PER_TEST_MS = 1200;
+const SHARD_WEIGHTS_PATH = path.join(
+  path.dirname(fileURLToPath(import.meta.url)),
+  'backend-test-shard-weights.json',
+);
+
+export function loadShardWeights(file) {
+  let raw;
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch {
+    throw new Error('Shard weights are missing or unreadable.');
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error('Shard weights are not valid JSON.');
+  }
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Shard weights must map test classes to milliseconds.');
+  }
+  const weights = new Map();
+  for (const [className, value] of Object.entries(parsed)) {
+    if (!className || typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+      throw new Error('Each shard weight must be a positive number of milliseconds.');
+    }
+    weights.set(className, value);
+  }
+  if (weights.size === 0) {
+    throw new Error('Shard weights are empty.');
+  }
+  return weights;
+}
 
 export function parseDiscoveredClasses(output, projectRoot) {
   const prefix = `${projectRoot}.`;
@@ -46,22 +82,35 @@ export function parseDiscoveredClasses(output, projectRoot) {
   return counts;
 }
 
-export function assignShards(classCounts, shardCount) {
+export function assignShards(classCounts, shardCount, weights = new Map()) {
   if (!Number.isInteger(shardCount) || shardCount < 1) {
     throw new Error('Shard count must be a positive integer.');
   }
-  const shards = Array.from({ length: shardCount }, () => ({ classes: {}, testCount: 0 }));
-  const ordered = [...classCounts.entries()].sort((left, right) =>
-    right[1] - left[1] || (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0));
-  for (const [className, count] of ordered) {
+  const shards = Array.from({ length: shardCount }, () => ({
+    classes: {},
+    testCount: 0,
+    weightMs: 0,
+  }));
+  const ordered = [...classCounts.entries()].map(([className, count]) => ({
+    className,
+    count,
+    weight: weights.has(className) ? weights.get(className) : count * DEFAULT_WEIGHT_PER_TEST_MS,
+  })).sort((left, right) =>
+    right.weight - left.weight
+    || right.count - left.count
+    || (left.className < right.className ? -1 : left.className > right.className ? 1 : 0));
+  for (const { className, count, weight } of ordered) {
     let target = 0;
     for (let index = 1; index < shardCount; index += 1) {
-      if (shards[index].testCount < shards[target].testCount) {
+      if (shards[index].weightMs < shards[target].weightMs
+          || (shards[index].weightMs === shards[target].weightMs
+            && shards[index].testCount < shards[target].testCount)) {
         target = index;
       }
     }
     shards[target].classes[className] = count;
     shards[target].testCount += count;
+    shards[target].weightMs += weight;
   }
   for (const shard of shards) {
     shard.classes = Object.fromEntries(
@@ -152,8 +201,9 @@ async function main(argv) {
 
   const discovered = new Map(await Promise.all(PROJECTS.map(async (project) =>
     [project.name, await discoverTests(project, options.configuration)])));
+  const weights = loadShardWeights(SHARD_WEIGHTS_PATH);
   const assignments = new Map(PROJECTS.map((project) =>
-    [project.name, assignShards(discovered.get(project.name), options.shards)]));
+    [project.name, assignShards(discovered.get(project.name), options.shards, weights)]));
   const manifest = {
     shard: options.shard,
     shards: options.shards,

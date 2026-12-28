@@ -105,8 +105,8 @@ jobs:
         run: dotnet build Lexarbor.sln --configuration Release --no-restore
 
       # The shard script discovers test classes from both projects without
-      # starting a database, assigns whole classes deterministically by test
-      # count, and runs only this shard's classes. Arguments after `--` go to
+      # starting a database, assigns whole classes deterministically by measured
+      # class duration, and runs only this shard's classes. Arguments after `--` go to
       # Microsoft.Testing.Platform, which replaces the VSTest --logger/--collect
       # options. Report file names are left at their defaults so the two test
       # projects do not overwrite each other's output.
