@@ -130,7 +130,6 @@ public sealed class VocabularyMeaningLookupEndpointTests
         await client.UseCatalogKeyAsync(factory);
         var limit = (int)VocabularyEndpoints.MaxBatchRequestBytes;
         Assert.Single(await ReadItems(await client.PostAsync(Lookup, Json("{\"words\":[\"missing\"]}".PadRight(limit)), Ct)));
-        await Expect(await client.PostAsync(Lookup, Json(new string(' ', limit + 1)), Ct), HttpStatusCode.RequestEntityTooLarge);
         using var chunked = new HttpRequestMessage(HttpMethod.Post, Lookup)
         {
             Content = new StreamContent(new ChunkedBody(limit + 1))
@@ -138,6 +137,15 @@ public sealed class VocabularyMeaningLookupEndpointTests
         chunked.Content.Headers.ContentType = new("application/json");
         chunked.Headers.TransferEncodingChunked = true;
         await Expect(await client.SendAsync(chunked, Ct), HttpStatusCode.RequestEntityTooLarge);
+
+        // Kestrel can reject the declared length without reading the body. Do not
+        // reuse that connection for the chunked upload while the server drains it.
+        using var declared = new HttpRequestMessage(HttpMethod.Post, Lookup)
+        {
+            Content = Json(new string(' ', limit + 1))
+        };
+        declared.Headers.ExpectContinue = true;
+        await Expect(await client.SendAsync(declared, Ct), HttpStatusCode.RequestEntityTooLarge);
     }
 
     private static VocabularyEntity Word(string id, string spelling) => new() { Id = id, Word = spelling };
