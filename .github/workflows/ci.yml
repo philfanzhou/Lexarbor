@@ -104,14 +104,12 @@ jobs:
       - name: Build
         run: dotnet build Lexarbor.sln --configuration Release --no-restore
 
-      # The shard script discovers test classes and methods from both projects
-      # without starting a database, splits the heaviest classes into method
-      # entries, assigns classes and methods deterministically with the duration
-      # weights in backend_test_shard_weights.json, and runs only this shard's
-      # entries. Arguments after `--` go to Microsoft.Testing.Platform, which
-      # replaces the VSTest --logger/--collect options. Report file names are
-      # left at their defaults so the two test projects do not overwrite each
-      # other's output.
+      # The shard script discovers test classes from both projects without
+      # starting a database, assigns whole classes deterministically by test
+      # count, and runs only this shard's classes. Arguments after `--` go to
+      # Microsoft.Testing.Platform, which replaces the VSTest --logger/--collect
+      # options. Report file names are left at their defaults so the two test
+      # projects do not overwrite each other's output.
       - name: Test shard with coverage
         run: >-
           node .github/scripts/run_backend_test_shard.mjs
