@@ -28,25 +28,21 @@ public sealed partial class VocabularyPublicQueryRepository(VocabularyDbContext 
             // several places of one unit — both sections, or both kinds of one
             // place — counts once: the same counting the administrative unit
             // content route uses.
-            var meaningCounts = await context.VocabularyMeaningUnits.AsNoTracking()
-                .Where(position => position.BookId == bookId)
-                .GroupBy(position => position.UnitId)
-                .Select(group => new
-                {
-                    UnitId = group.Key,
-                    Count = group.Select(position => position.MeaningId).Distinct().Count()
-                })
-                .ToListAsync(cancellationToken);
-            var wordCounts = await (from position in context.VocabularyMeaningUnits.AsNoTracking()
-                                    join meaning in context.VocabularyMeanings.AsNoTracking()
-                                        on position.MeaningId equals meaning.Id
-                                    where position.BookId == bookId
-                                    group meaning.VocabularyId by position.UnitId into unitGroup
-                                    select new { UnitId = unitGroup.Key, Count = unitGroup.Distinct().Count() })
+            var counts = await (from position in context.VocabularyMeaningUnits.AsNoTracking()
+                                join meaning in context.VocabularyMeanings.AsNoTracking()
+                                    on position.MeaningId equals meaning.Id
+                                where position.BookId == bookId
+                                group new { position.MeaningId, meaning.VocabularyId } by position.UnitId into unitGroup
+                                select new
+                                {
+                                    UnitId = unitGroup.Key,
+                                    MeaningCount = unitGroup.Select(row => row.MeaningId).Distinct().Count(),
+                                    WordCount = unitGroup.Select(row => row.VocabularyId).Distinct().Count()
+                                })
                 .ToListAsync(cancellationToken);
 
-            var meaningsByUnit = meaningCounts.ToDictionary(row => row.UnitId, row => row.Count);
-            var wordsByUnit = wordCounts.ToDictionary(row => row.UnitId, row => row.Count);
+            var meaningsByUnit = counts.ToDictionary(row => row.UnitId, row => row.MeaningCount);
+            var wordsByUnit = counts.ToDictionary(row => row.UnitId, row => row.WordCount);
             return new VocabularyPublicUnitList(units.Select(unit => new VocabularyPublicUnit(
                 unit.Id,
                 unit.Number,
