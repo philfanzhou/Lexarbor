@@ -192,11 +192,12 @@ export function verify(resultsDirectory, shardCount, expectedTotal) {
   }
   const shardEntries = entries
     .filter((entry) => entry.isDirectory() && entry.name.startsWith('shard-'))
-    .map((entry) => entry.name)
-    .sort();
+    .map((entry) => entry.name);
   const expectedEntries = Array.from({ length: shardCount }, (_, index) => `shard-${index + 1}`);
+  const shardSet = new Set(shardEntries);
   if (shardEntries.length !== expectedEntries.length
-      || shardEntries.some((name, index) => name !== expectedEntries[index])) {
+      || shardSet.size !== expectedEntries.length
+      || expectedEntries.some((name) => !shardSet.has(name))) {
     throw new InvalidReport('shard directories do not match the expected shard count');
   }
 

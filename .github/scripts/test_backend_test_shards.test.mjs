@@ -208,6 +208,21 @@ test('wrong totals, missing coverage and missing shard fail', () => {
   });
 });
 
+test('ten or more shard directories verify without lexical ordering errors', () => {
+  const distributions = Array.from({ length: 10 }, (_, index) => ({
+    [PROJECTS[0]]: { [`Lexarbor.Domain.Tests.Alpha.Method${index}`]: 1 },
+    [PROJECTS[1]]: { [`Lexarbor.Service.Tests.Beta.Method${index}`]: 1 },
+  }));
+  withTemporaryDirectory((directory) => {
+    writeReport(directory, distributions);
+    const result = runVerifier(directory, 10, 20);
+    assert.equal(result.status, 0, result.stderr);
+    const { shardTotals, totals } = verify(directory, 10, 20);
+    assert.deepEqual(shardTotals, new Array(10).fill(2));
+    assert.equal(totals.total, 20);
+  });
+});
+
 test('duplicate methods across shards fail', () => {
   const duplicate = [
     {
