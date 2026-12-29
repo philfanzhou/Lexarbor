@@ -1,10 +1,11 @@
 #!/usr/bin/env node
-// Discover test methods from both projects, assign individual test methods to
-// deterministic shards balanced by measured method duration (falling back to a
-// per-test estimate), and run only this shard's methods. Each project runs in
-// its own process, so every shard gets its own PostgreSQL container and its own
-// database-creation lock without changing any test code.
+// Discover individual test cases (xUnit UIDs) from both projects, assign each
+// test case to a deterministic shard balanced by measured case duration, and
+// run only this shard's test cases. Each project runs in its own process, so
+// every shard gets its own PostgreSQL container and its own database-creation
+// lock without changing any test code.
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -26,6 +27,9 @@ const USAGE = 'usage: run_backend_test_shard.mjs --shard <n> --shards <count> '
   + '--results-directory <dir> [--configuration Release]';
 
 export const DEFAULT_WEIGHT_PER_TEST_MS = 1200;
+export const DEFAULT_ASSIGNMENT_FLOOR_MS = 250;
+export const TEST_UID_PATTERN = /^[0-9a-f]{64}$/;
+const WEIGHT_KEY_PREFIXES = PROJECTS.map((project) => `${project.name}.`);
 const SHARD_WEIGHTS_PATH = path.join(
   path.dirname(fileURLToPath(import.meta.url)),
   'backend-test-shard-weights.json',
@@ -45,14 +49,20 @@ export function loadShardWeights(file) {
     throw new Error('Shard weights are not valid JSON.');
   }
   if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('Shard weights must map test methods to milliseconds.');
+    throw new Error('Shard weights must map test case display names to milliseconds.');
   }
   const weights = new Map();
-  for (const [methodName, value] of Object.entries(parsed)) {
-    if (!methodName || typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+  for (const [displayName, value] of Object.entries(parsed)) {
+    if (typeof displayName !== 'string' || displayName.length === 0
+        || !WEIGHT_KEY_PREFIXES.some((prefix) => displayName.startsWith(prefix))
+        || displayName.indexOf('.', WEIGHT_KEY_PREFIXES
+          .find((prefix) => displayName.startsWith(prefix)).length) < 0) {
+      throw new Error('Each shard weight key must be a fully qualified backend test display name.');
+    }
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
       throw new Error('Each shard weight must be a positive number of milliseconds.');
     }
-    weights.set(methodName, value);
+    weights.set(displayName, value);
   }
   if (weights.size === 0) {
     throw new Error('Shard weights are empty.');
@@ -60,45 +70,111 @@ export function loadShardWeights(file) {
   return weights;
 }
 
-export function parseDiscoveredMethods(output, projectRoot) {
-  const prefix = `${projectRoot}.`;
-  const counts = new Map();
-  for (const rawLine of output.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line.startsWith(prefix)) {
-      continue;
-    }
-    const beforeArguments = line.split('(', 1)[0];
-    const separator = beforeArguments.lastIndexOf('.');
-    if (separator < prefix.length || separator === beforeArguments.length - 1) {
-      throw new Error('A discovered test name has no fully qualified method name.');
-    }
-    counts.set(beforeArguments, (counts.get(beforeArguments) ?? 0) + 1);
+export function parseDiscoveredTests(output, projectRoot) {
+  const text = String(output).replace(/^\uFEFF/, '');
+  const start = text.indexOf('{');
+  const end = text.lastIndexOf('}');
+  if (start < 0 || end < start) {
+    throw new Error(`Test discovery returned no JSON for ${projectRoot}.`);
   }
-  if (counts.size === 0) {
+  let parsed;
+  try {
+    parsed = JSON.parse(text.slice(start, end + 1));
+  } catch {
+    throw new Error(`Test discovery returned invalid JSON for ${projectRoot}.`);
+  }
+  if (!parsed || !Array.isArray(parsed.tests) || parsed.tests.length === 0) {
     throw new Error(`Test discovery returned no tests for ${projectRoot}.`);
   }
-  return counts;
+  const prefix = `${projectRoot}.`;
+  const tests = [];
+  const seenUids = new Set();
+  for (const test of parsed.tests) {
+    if (!test || typeof test.uid !== 'string' || !TEST_UID_PATTERN.test(test.uid)
+        || typeof test.displayName !== 'string' || test.displayName.length === 0) {
+      throw new Error(`Test discovery returned a malformed test case for ${projectRoot}.`);
+    }
+    if (seenUids.has(test.uid)) {
+      throw new Error(`Test discovery returned a duplicate test case UID for ${projectRoot}.`);
+    }
+    seenUids.add(test.uid);
+    const beforeArguments = test.displayName.split('(', 1)[0];
+    const separator = beforeArguments.lastIndexOf('.');
+    if (!beforeArguments.startsWith(prefix) || separator < prefix.length
+        || separator === beforeArguments.length - 1) {
+      throw new Error('A discovered test name has no fully qualified method name.');
+    }
+    tests.push({
+      project: projectRoot,
+      uid: test.uid,
+      displayName: test.displayName,
+      method: beforeArguments,
+    });
+  }
+  return tests;
 }
 
-export function assignShards(methodCounts, shardCount, weights = new Map()) {
+export function summarizeDiscovery(tests) {
+  const methods = new Map();
+  const ordered = [...tests].sort((left, right) =>
+    (left.uid < right.uid ? -1 : left.uid > right.uid ? 1 : 0));
+  const hash = createHash('sha256');
+  for (const test of ordered) {
+    hash.update(`${test.uid}\t${test.displayName}\t${test.method}\n`);
+    methods.set(test.method, (methods.get(test.method) ?? 0) + 1);
+  }
+  return {
+    test_count: tests.length,
+    sha256: hash.digest('hex'),
+    methods: Object.fromEntries([...methods.entries()].sort(([left], [right]) =>
+      (left < right ? -1 : left > right ? 1 : 0))),
+  };
+}
+
+export function assignShards(tests, shardCount, weights = new Map(),
+  weightFloorMs = DEFAULT_ASSIGNMENT_FLOOR_MS) {
   if (!Number.isInteger(shardCount) || shardCount < 1) {
     throw new Error('Shard count must be a positive integer.');
   }
+  if (!Array.isArray(tests) || tests.length === 0) {
+    throw new Error('At least one test case is required.');
+  }
+  if (typeof weightFloorMs !== 'number' || !Number.isFinite(weightFloorMs)
+      || weightFloorMs < 0) {
+    throw new Error('Weight floor must be a non-negative number of milliseconds.');
+  }
+  const seenUids = new Set();
+  const entries = tests.map((test) => {
+    if (!test || typeof test.project !== 'string' || test.project.length === 0
+        || typeof test.uid !== 'string' || !TEST_UID_PATTERN.test(test.uid)
+        || typeof test.displayName !== 'string' || test.displayName.length === 0
+        || typeof test.method !== 'string' || test.method.length === 0) {
+      throw new Error('Every test case must have a project, UID, display name, and method.');
+    }
+    if (seenUids.has(test.uid)) {
+      throw new Error('Test cases must have unique UIDs.');
+    }
+    seenUids.add(test.uid);
+    const weight = weights.has(test.displayName)
+      ? weights.get(test.displayName) : DEFAULT_WEIGHT_PER_TEST_MS;
+    if (typeof weight !== 'number' || !Number.isFinite(weight) || weight <= 0) {
+      throw new Error('Each test case weight must be a positive number of milliseconds.');
+    }
+    return { test, effectiveWeight: Math.max(weight, weightFloorMs) };
+  });
+  entries.sort((left, right) =>
+    right.effectiveWeight - left.effectiveWeight
+    || (left.test.method < right.test.method ? -1 : left.test.method > right.test.method ? 1 : 0)
+    || (left.test.displayName < right.test.displayName ? -1
+      : left.test.displayName > right.test.displayName ? 1 : 0)
+    || (left.test.uid < right.test.uid ? -1 : left.test.uid > right.test.uid ? 1 : 0));
+
   const shards = Array.from({ length: shardCount }, () => ({
-    methods: {},
+    tests: [],
     testCount: 0,
     weightMs: 0,
   }));
-  const ordered = [...methodCounts.entries()].map(([methodName, count]) => ({
-    methodName,
-    count,
-    weight: weights.has(methodName) ? weights.get(methodName) : count * DEFAULT_WEIGHT_PER_TEST_MS,
-  })).sort((left, right) =>
-    right.weight - left.weight
-    || right.count - left.count
-    || (left.methodName < right.methodName ? -1 : left.methodName > right.methodName ? 1 : 0));
-  for (const { methodName, count, weight } of ordered) {
+  for (const { test, effectiveWeight } of entries) {
     let target = 0;
     for (let index = 1; index < shardCount; index += 1) {
       if (shards[index].weightMs < shards[target].weightMs
@@ -107,27 +183,55 @@ export function assignShards(methodCounts, shardCount, weights = new Map()) {
         target = index;
       }
     }
-    shards[target].methods[methodName] = count;
-    shards[target].testCount += count;
-    shards[target].weightMs += weight;
+    shards[target].tests.push({
+      project: test.project,
+      uid: test.uid,
+      displayName: test.displayName,
+      method: test.method,
+    });
+    shards[target].testCount += 1;
+    shards[target].weightMs += effectiveWeight;
   }
   for (const shard of shards) {
-    shard.methods = Object.fromEntries(
-      Object.entries(shard.methods).sort((left, right) =>
-        (left[0] < right[0] ? -1 : left[0] > right[0] ? 1 : 0)),
-    );
+    shard.tests.sort((left, right) =>
+      (left.method < right.method ? -1 : left.method > right.method ? 1 : 0)
+      || (left.displayName < right.displayName ? -1
+        : left.displayName > right.displayName ? 1 : 0)
+      || (left.uid < right.uid ? -1 : left.uid > right.uid ? 1 : 0));
+    shard.weightMs = Math.round(shard.weightMs);
   }
   return shards;
 }
 
+function resolveProjectDll(project, configuration) {
+  const projectDirectory = path.join(REPOSITORY, path.dirname(project.csproj));
+  const configurationDirectory = path.join(projectDirectory, 'bin', configuration);
+  let entries;
+  try {
+    entries = fs.readdirSync(configurationDirectory, { withFileTypes: true });
+  } catch {
+    throw new Error(`Could not find build output for ${project.name}.`);
+  }
+  const matches = entries
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => path.join(configurationDirectory, entry.name, `${project.name}.dll`))
+    .filter((file) => fs.existsSync(file));
+  if (matches.length !== 1) {
+    throw new Error(`Could not locate the built test assembly for ${project.name}.`);
+  }
+  return matches[0];
+}
+
 function discoverTests(project, configuration) {
   return new Promise((resolve, reject) => {
-    const child = spawn('dotnet', [
-      'test', project.csproj,
-      '--configuration', configuration,
-      '--no-build', '--no-restore',
-      '--list-tests', 'text', '--no-ansi',
-    ], {
+    let dll;
+    try {
+      dll = resolveProjectDll(project, configuration);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    const child = spawn('dotnet', [dll, '--list-tests', 'json', '--no-ansi'], {
       cwd: REPOSITORY,
       env: { ...process.env, DOTNET_CLI_UI_LANGUAGE: 'en-US' },
     });
@@ -146,7 +250,7 @@ function discoverTests(project, configuration) {
         return;
       }
       try {
-        resolve(parseDiscoveredMethods(stdout, project.name));
+        resolve(parseDiscoveredTests(stdout, project.name));
       } catch (error) {
         reject(error);
       }
@@ -208,10 +312,16 @@ async function main(argv) {
     shards: options.shards,
     configuration: options.configuration,
     discovered_total: PROJECTS.reduce((sum, project) =>
-      sum + [...discovered.get(project.name).values()].reduce((left, right) => left + right, 0), 0),
+      sum + discovered.get(project.name).length, 0),
+    discovery: Object.fromEntries(PROJECTS.map((project) =>
+      [project.name, summarizeDiscovery(discovered.get(project.name))])),
     projects: Object.fromEntries(PROJECTS.map((project) => {
       const assigned = assignments.get(project.name)[options.shard - 1];
-      return [project.name, { methods: assigned.methods, test_count: assigned.testCount }];
+      return [project.name, {
+        tests: assigned.tests.map(({ uid, displayName }) => ({ uid, displayName })),
+        test_count: assigned.testCount,
+        weight_ms: assigned.weightMs,
+      }];
     })),
   };
   fs.writeFileSync(
@@ -220,18 +330,21 @@ async function main(argv) {
     'utf8',
   );
   console.log(`Shard ${options.shard}/${options.shards} plan `
-    + `(discovered ${manifest.discovered_total} tests):`);
+    + `(discovered ${manifest.discovered_total} test cases):`);
   for (const project of PROJECTS) {
+    const all = discovered.get(project.name);
+    const weighted = all.filter((test) => weights.has(test.displayName)).length;
     const info = manifest.projects[project.name];
-    console.log(`  ${project.name}: ${Object.keys(info.methods).length} methods, ${info.test_count} tests`);
+    console.log(`  ${project.name}: ${info.test_count} test cases, `
+      + `${info.weight_ms} ms planned weight (${weighted}/${all.length} cases weighted)`);
   }
 
   const tempDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'lexarbor-shard-'));
   const running = [];
   try {
     for (const project of PROJECTS) {
-      const methods = Object.keys(manifest.projects[project.name].methods).sort();
-      if (methods.length === 0) {
+      const tests = manifest.projects[project.name].tests;
+      if (tests.length === 0) {
         continue;
       }
       const projectResults = path.join(shardDirectory, project.name);
@@ -245,11 +358,11 @@ async function main(argv) {
         '--report-xunit-trx',
         '--coverage',
         '--coverage-output-format', 'cobertura',
-        ...methods.flatMap((methodName) => ['--filter-method', methodName]),
+        ...tests.flatMap((test) => ['--filter-uid', test.uid]),
       ];
       const logPath = path.join(tempDirectory, `${project.name}.log`);
       const logDescriptor = fs.openSync(logPath, 'w');
-      console.log(`Starting ${project.name} with ${methods.length} methods...`);
+      console.log(`Starting ${project.name} with ${tests.length} test cases...`);
       const child = spawn('dotnet', args, { cwd: REPOSITORY, stdio: ['ignore', logDescriptor, logDescriptor] });
       fs.closeSync(logDescriptor);
       running.push({ name: project.name, child, logPath });

@@ -104,12 +104,13 @@ jobs:
       - name: Build
         run: dotnet build Lexarbor.sln --configuration Release --no-restore
 
-      # The shard script discovers test methods from both projects without
-      # starting a database, assigns individual test methods deterministically by
-      # measured method duration, and runs only this shard's methods. Arguments after `--` go to
-      # Microsoft.Testing.Platform, which replaces the VSTest --logger/--collect
-      # options. Report file names are left at their defaults so the two test
-      # projects do not overwrite each other's output.
+      # The shard script discovers individual test cases (xUnit UIDs) from both
+      # projects without starting a database, assigns them deterministically by
+      # measured case duration, and runs only this shard's cases with
+      # --filter-uid. Arguments after `--` go to Microsoft.Testing.Platform,
+      # which replaces the VSTest --logger/--collect options. Report file names
+      # are left at their defaults so the two test projects do not overwrite
+      # each other's output.
       - name: Test shard with coverage
         run: >-
           node .github/scripts/run_backend_test_shard.mjs
@@ -155,7 +156,7 @@ jobs:
           merge-multiple: true
 
       # Fails closed unless all ten shards produced passing TRX and Cobertura
-      # files whose assigned methods and test counts add up to the full
+      # files whose assigned test cases and test counts add up to the full
       # 3027-test baseline. A filter that misses tests makes the job fail.
       - name: Verify every discovered test ran exactly once
         if: always()
