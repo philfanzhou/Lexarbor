@@ -398,6 +398,27 @@ test('aggregate shard methods must cover the discovered method totals', () => {
   });
 });
 
+test('assigned test identities must reproduce the discovery hash', () => {
+  const distributions = [{
+    [PROJECTS[0]]: distribution(PROJECTS[0], [
+      [1, 'Lexarbor.Domain.Tests.Alpha.First(kind: "a")'],
+      [2, 'Lexarbor.Domain.Tests.Alpha.First(kind: "b")'],
+    ]),
+    [PROJECTS[1]]: distribution(PROJECTS[1], [[3, 'Lexarbor.Service.Tests.Beta.First']]),
+  }];
+  withTemporaryDirectory((directory) => {
+    writeReport(directory, distributions);
+    const result = runVerifier(directory, 1, 3);
+    assert.equal(result.status, 0, result.stderr);
+    const manifestPath = path.join(directory, 'shard-1', 'manifest.json');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+    const tests = manifest.projects[PROJECTS[0]].tests;
+    [tests[0].uid, tests[1].uid] = [tests[1].uid, tests[0].uid];
+    fs.writeFileSync(manifestPath, JSON.stringify(manifest));
+    assert.throws(() => verify(directory, 1, 3), InvalidReport);
+  });
+});
+
 test('wrong totals, missing coverage and missing shard fail', () => {
   withTemporaryDirectory((directory) => {
     writeReport(directory, validDistributions());

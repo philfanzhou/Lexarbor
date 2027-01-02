@@ -141,7 +141,9 @@ jobs:
 
   backend:
     name: Backend tests
-    needs: [backend-checks, backend-identity, backend-shard]
+    # The private audio storage integration is part of this required check:
+    # a failing or skipped audio-storage job fails Backend tests as well.
+    needs: [backend-checks, backend-identity, backend-shard, audio-storage]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -195,6 +197,7 @@ jobs:
           needs.backend-checks.result != 'success'
           || needs.backend-identity.result != 'success'
           || needs.backend-shard.result != 'success'
+          || needs.audio-storage.result != 'success'
         run: exit 1
 
   frontend-checks:
@@ -289,11 +292,20 @@ jobs:
         timeout-minutes: 5
         run: npx playwright install chromium
 
-      # Playwright shards by spec file. playwright.config.ts keeps
+      # Playwright shards by test group. playwright.config.ts keeps
       # fullyParallel: false, workers: 1, and retries: 2 in CI, so each spec
-      # keeps its serial order and no test runs on more than one shard.
+      # keeps its serial order and no test runs on more than one shard. The
+      # runner independently lists every test, records this shard's assigned
+      # test identities in a manifest, runs the shard with a JSON report, and
+      # fails unless that report exists. The required aggregate job verifies
+      # the reports against the manifests and the 566-test baseline.
       - name: Run browser tests shard
-        run: npx playwright test --shard=${{ matrix.shard }}/4
+        run: >-
+          node ../.github/scripts/run_frontend_browser_shard.mjs
+          --shard ${{ matrix.shard }}
+          --shards 4
+          --results-directory ../frontend-browser-results
+          --commit ${{ github.sha }}
 
       - name: Upload browser test report
         if: always()
@@ -303,7 +315,16 @@ jobs:
           path: |
             frontend/playwright-report/
             frontend/test-results/
-          if-no-files-found: ignore
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload browser verification report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-browser-verification-shard-${{ matrix.shard }}
+          path: frontend-browser-results/
+          if-no-files-found: error
           retention-days: 7
 
   frontend:
@@ -313,6 +334,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 20
+
+      - name: Verify browser report verification self-tests
+        run: node --test .github/scripts/test_frontend_browser_reports.test.mjs
+
       - name: Download browser test reports
         if: always()
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -320,13 +352,34 @@ jobs:
           pattern: frontend-browser-test-report-shard-*
           path: frontend-browser-test-report
 
+      - name: Download browser verification reports
+        if: always()
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: frontend-browser-verification-shard-*
+          path: frontend-browser-verification
+          merge-multiple: true
+
+      # Fails closed unless every shard produced a manifest and JSON report
+      # for this commit and Playwright version, each shard ran exactly its
+      # assigned tests with no skipped or failed outcomes, and the assigned
+      # test identities add up to the full 566-test baseline.
+      - name: Verify every discovered browser test ran exactly once
+        if: always()
+        run: >-
+          node .github/scripts/verify_frontend_browser_reports.mjs frontend-browser-verification
+          --shards 4
+          --expected-total 566
+          --commit ${{ github.sha }}
+
       - name: Upload combined browser test report
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: frontend-browser-test-report
           path: frontend-browser-test-report/
-          if-no-files-found: ignore
+          if-no-files-found: error
           retention-days: 7
 
       - name: Fail when another frontend job failed

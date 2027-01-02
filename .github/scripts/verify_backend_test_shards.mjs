@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Verify that backend test shards cover every discovered test case exactly once
 // and that every shard passed with coverage matching the expected total.
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
@@ -301,6 +302,7 @@ export function verify(resultsDirectory, shardCount, expectedTotal) {
   }
 
   const assignedUids = new Set();
+  const assignedTests = new Map(PROJECTS.map((project) => [project, []]));
   const aggregateMethods = new Map(PROJECTS.map((project) => [project, new Map()]));
   const aggregate = { total: 0, executed: 0, passed: 0, failed: 0, notExecuted: 0 };
   const shardTotals = [];
@@ -367,6 +369,11 @@ export function verify(resultsDirectory, shardCount, expectedTotal) {
         }
         manifestMethodCounts.set(methodName, (manifestMethodCounts.get(methodName) ?? 0) + 1);
         manifestTestNames.set(item.displayName, (manifestTestNames.get(item.displayName) ?? 0) + 1);
+        assignedTests.get(project).push({
+          uid: item.uid,
+          displayName: item.displayName,
+          method: methodName,
+        });
       }
       if (manifestMethodCounts.size === 0) {
         throw new InvalidReport(`shard ${index} ${project} has no assigned tests`);
@@ -415,6 +422,17 @@ export function verify(resultsDirectory, shardCount, expectedTotal) {
   for (const project of PROJECTS) {
     if (!sameCounts(aggregateMethods.get(project), expectedDiscovery.byProject.get(project).methods)) {
       throw new InvalidReport(`${project} test cases do not match the discovered method totals`);
+    }
+    const discovered = expectedDiscovery.byProject.get(project);
+    const ordered = [...assignedTests.get(project)].sort((left, right) =>
+      (left.uid < right.uid ? -1 : left.uid > right.uid ? 1 : 0));
+    const hash = createHash('sha256');
+    for (const test of ordered) {
+      hash.update(`${test.uid}\t${test.displayName}\t${test.method}\n`);
+    }
+    if (ordered.length !== discovered.testCount
+        || hash.digest('hex') !== discovered.sha256) {
+      throw new InvalidReport(`${project} assigned test cases do not match the discovered test set`);
     }
   }
   return { shardTotals, totals: aggregate };
