@@ -117,25 +117,11 @@ rolling one back; see
 [Database](Deployment.md#database) and
 [the database contract](../database/README.md#first-run-creation).
 
-## Prepared upstream logout
+## 标准 OIDC 退出
 
-In `OidcCode` mode, `POST /admin/auth/logout` now also prepares a SignaCore logout
-after the local session has been revoked. When the preparation succeeds, the
-unchanged 200 envelope gains an optional `data.logoutUrl` holding a verified,
-one-time upstream logout URI; old callers can ignore the field, and every other
-mode keeps the exact previous response. A missing `logoutUrl` in hosted mode means
-local-only logout: the identity provider may still hold a session. Code-mode
-logout responses now carry `Cache-Control: no-store`.
+当前流程见[标准 OIDC RP 发起的退出](Deployment.md#standard-rp-initiated-logout)。`POST /admin/auth/logout` 先撤销本地会话，再根据会话中的 ID Token 和发现文档中的 `end_session_endpoint` 构造上游退出地址。仅在返回 `data.logoutUrl` 时才引导浏览器前往该地址。没有地址时只能确认本地退出，不能显示 SignaCore 会话已结束。
 
-A new anonymous route `GET /admin/auth/logout/return` completes the browser's
-return from SignaCore with fixed redirects `/#/login?reason=logged_out` or
-`/#/login?reason=logout_failed`, `no-store` and `no-referrer`. The optional
-`AdminAuthentication:OidcCode:PostLogoutRedirectUri` setting
-(`LEXARBOR_OIDC_CODE_POST_LOGOUT_REDIRECT_URI`) must be registered byte-for-byte
-as the application's post-logout URI. Logout never revokes already issued access
-tokens; they remain valid until their exact `exp`. Full semantics, guarantees and
-proxy masking live in
-[Deployment](Deployment.md#prepared-upstream-logout).
+配置了 `AdminAuthentication:OidcCode:PostLogoutRedirectUri` 时，回跳地址须与注册值完全一致。退出路径和重复请求的行为见[托管退出测试](../../tests/Lexarbor.Service.Tests/AdminHostedLogoutTests.cs)。
 
 ## Administration UI rollout
 
@@ -188,6 +174,8 @@ documented in [Deployment](Deployment.md#management-audit-log) and
 [the database contract](../database/README.md#management-audit-log).
 
 ## Private-network HTTP testing transport
+
+> 以下为旧版本发布记录。当前版本已停用该白名单，升级前请移除旧配置，改按 [HTTP 部署说明](Deployment.md#plain-http-deployments)配置回调地址。
 
 Issue #214 added an explicit, Testing-only plain-HTTP transport for the hosted
 administrator login, for isolated test networks that reach the administration UI
