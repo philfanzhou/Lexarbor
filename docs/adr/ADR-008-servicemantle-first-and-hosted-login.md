@@ -55,7 +55,7 @@ ADR-001 记录了可插拔密码代理登录（`Oidc` 密码授权与 `Gateway` 
 - 凭据输入只发生在 SignaCore 托管页，Lexarbor 只接收一次性授权码并按 `iss`+`sub` 建立本地会话；client secret 与 token 全部留在服务端；
 - 删除密码代理后，ADR-001 定义的 `AdminAuthentication:Oidc:*`、`AdminAuthentication:Gateway:*` 配置面随之消失，机密配置面缩小为 SignaCore 客户端注册项。
 
-部署影响（在 #175/#176 对应任务中验证并写入英文部署文档）：部署方必须在 SignaCore 为 Lexarbor 注册 Confidential 应用、登记 HTTPS 回调与 post-logout URI 并启用授权码流程；已按 ADR-001 部署密码授权的环境需迁移到托管登录，旧密码代理配置不再被读取。这是登录入口的兼容性变化，须按上述 issue 批准。
+部署影响（在 #175/#176 对应任务中验证并写入部署文档）：部署方必须在 SignaCore 为 Lexarbor 注册 Confidential 应用、登记 HTTPS 回调与 post-logout URI 并启用授权码流程；已按 ADR-001 部署密码授权的环境需迁移到托管登录，旧密码代理配置不再被读取。这是登录入口的兼容性变化，须按上述 issue 批准。
 
 ## 明确不采用及理由
 
@@ -86,7 +86,7 @@ ADR-001 记录了可插拔密码代理登录（`Oidc` 密码授权与 `Gateway` 
 ## 影响
 
 - 后续实施 issue（#144、#174–#184）引用同一份能力映射与取舍理由，不再各自论证边界。
-- 本 ADR 不交付任何能力迁移，不改变任何运行时行为；每项兼容性变化由对应 issue 明确批准、验证并同步英文使用者文档。
+- 本 ADR 不交付任何能力迁移，不改变任何运行时行为；每项兼容性变化由对应 issue 明确批准、验证并同步使用者文档。
 
 ## 2026-10-12 amendment: online rate-limit switches
 
