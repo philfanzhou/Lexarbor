@@ -47,7 +47,7 @@ At no point does Lexarbor serve requests from both providers, and no release kee
 ### Provider and startup
 
 - Use `Npgsql.EntityFrameworkCore.PostgreSQL` for EF Core.
-- Use `ServiceMantle.Database.PostgreSql` for the startup database gate: its bootstrap provider, target preparation, deployment capability, and migration lock provider replace the SQLite equivalents registered in [`LexarborDatabaseStartup`](../../src/Lexarbor.Database/LexarborDatabaseStartup.cs). Per [ADR-008](./ADR-008-servicemantle-first-and-hosted-login.md), Lexarbor does not re-implement what ServiceMantle provides.
+- 当前由 [DatabaseStartup](../../src/Lexarbor.Database/DatabaseStartup.cs) 注册 `ServiceMantle.Database.PostgreSql` 提供的引导、目标库准备、部署与迁移锁能力。沿用 [ADR-008](./ADR-008-servicemantle-first-and-hosted-login.md) 的复用原则。
 - `ConnectionStrings:Default` becomes a required PostgreSQL connection string. There is no default. A missing value, an invalid value, or a value that is still a SQLite connection string (`Data Source=...`) fails startup with a fixed diagnostic that never echoes the value.
 - The supported server is PostgreSQL 16 or later.
 - Start a new PostgreSQL baseline migration. The SQLite migration history is not carried into PostgreSQL.
